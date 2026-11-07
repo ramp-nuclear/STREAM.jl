@@ -186,8 +186,12 @@ What remains:
 - **Cells of any length.** A channel splits its length into `n` equal cells. Python's channel
   takes any `z_boundaries`, so its cells can differ in length.
   `Utilities.cell_centers` assumes equal cells and changes with them.
+- **A solid's rows against a channel's cells.** `Connect.face` joins solid row `i` to channel
+  cell `i` and checks only that their counts match. A `Slab` or `Cylinder` whose `z` is graded,
+  or spans a length other than the channel's, heats each cell from a row at another height,
+  and nothing reports it.
 
-**Size:** medium, since it touches every channel.
+**Size:** small for the check; medium for cells of any length, which touches every channel.
 
 ---
 
