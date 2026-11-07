@@ -23,6 +23,7 @@ checked and found equivalent is listed at the end, so nobody has to re-derive it
   5. [Hydraulic components](#5-hydraulic-components)
   6. [Debugging and drawing a model](#6-debugging-and-drawing-a-model)
   7. [Uncertainty quantification](#7-uncertainty-quantification)
+  8. [Axial cells](#8-axial-cells)
 - [Not planned](#not-planned)
 - [Deliberate departures from Python](#deliberate-departures-from-python)
 - [Following Python where the physics is open](#following-python-where-the-physics-is-open)
@@ -179,6 +180,14 @@ What remains:
   With a shape entry per cell, an adjoint (SciMLSensitivity) beats forward mode.
 
 **Size:** medium for the state machine change; small for the indices.
+
+### 8. Axial cells
+
+- **Cells of any length.** A channel splits its length into `n` equal cells. Python's channel
+  takes any `z_boundaries`, so its cells can differ in length.
+  `Utilities.cell_centers` assumes equal cells and changes with them.
+
+**Size:** medium, since it touches every channel.
 
 ---
 

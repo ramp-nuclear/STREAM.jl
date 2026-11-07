@@ -426,14 +426,18 @@ overlap with each target cell.
 
 [`cosine_shape`](@ref) builds an axial power shape.
 [`x_boundaries`](@ref) builds the cell boundaries across a clad plate.
+[`cell_centers`](@ref) places a channel's cells along it, for plotting a profile.
 [`local_power_shift`](@ref) raises the hottest rows of a power shape and keeps its total.
 
 None of these validate or normalize their inputs; negatives, zeros and NaNs pass through.
 """
 module Utilities
+using ModelingToolkit: Symbolics
 using Statistics: quantile
+using ..STREAM: duct
 include("utilities.jl")
-export rebin_extensive, rebin_intensive, cosine_shape, x_boundaries, local_power_shift
+export rebin_extensive, rebin_intensive, cosine_shape, x_boundaries, cell_centers
+export local_power_shift
 end
 
 include("initial_conditions.jl")

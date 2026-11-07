@@ -14,6 +14,7 @@ using STREAM.Thresholds
 using STREAM.UQ
 using STREAM.Components: Pump, HeatExchanger, HeatDiffusion, Slab, ChannelAndContacts
 using STREAM.Assemblies: inseries, symmetric_plate
+using STREAM.Utilities: cell_centers
 using ModelingToolkit: @named, mtkcompile
 
 gap = @design_knob gap = 0.0024
@@ -119,7 +120,7 @@ profiles = local_sensitivities(SteadyUQ(sys, knob_defaults([gap]), inputs;
                                         output=[sys.cell.ch.T; sys.cell.ch.T_wall_left]))
 r = uq(profiles, uncertainties...)
 
-z = ((1:n) .- 0.5) .* 0.6 ./ n
+z = cell_centers(sys.cell.ch)
 fig = Figure(size=(700, 420))
 ax = Axis(fig[1, 1]; xlabel="distance from the inlet [m]", ylabel="temperature [°C]")
 for (cells, color, label) in ((n+1:2n, "#eb6834", "wall"), (1:n, "#2a78d6", "bulk coolant"))

@@ -114,7 +114,8 @@ src/
   knobs.jl                  # @design_knob, knob_defaults
   dimensionless.jl
   local_loss.jl             # module LocalLoss
-  utilities.jl              # module Utilities: rebinning, cosine_shape, x_boundaries
+  utilities.jl              # module Utilities: rebinning, cosine_shape, x_boundaries,
+                            # cell_centers
   initial_conditions.jl     # steady_state_guess, uniform
   solvers.jl
   substances/

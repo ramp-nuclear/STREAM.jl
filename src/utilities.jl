@@ -239,6 +239,65 @@ function x_boundaries(clad_N, fuel_N, clad_w, meat_w)
 end
 
 """
+    cell_centers(channel) -> AbstractRange
+    cell_centers(sol, channel) -> AbstractRange
+
+The position of each cell's center along a channel [m], measured from its `inlet` port, for
+plotting a profile: `lines!(ax, cell_centers(ch), sol[ch.T])`.
+
+Cell `i` of every per-cell variable of the channel (`T`, `T_wall_left`, `q_left`, ...) sits
+at the `i`-th position, in either flow direction. In reversed flow the coolant enters at the
+`outlet` end and moves from the last position to the first. The channel's `g` says which end
+is up:
+
+| `g`         | the `inlet` is | the positions run       |
+|:------------|:---------------|:------------------------|
+| `-G_EARTH`  | at the top     | down from the top       |
+| `+G_EARTH`  | at the bottom  | up from the bottom      |
+| `0.0`       | level          | along the channel       |
+
+# Arguments
+- `channel`: a STREAM channel, such as `sys.cell.ch`
+- `sol`: a steady or transient solution of the system holding `channel`, to read a length
+  that is a design knob ([`@design_knob`](@ref STREAM.@design_knob))
+
+# Returns
+`n` positions, `L / n` apart.
+
+# Throws
+- `ArgumentError`: from the one-argument form, for a channel whose length is a design knob
+
+# Examples
+```jldoctest
+julia> ch = Components.Channel(; name=:ch, n=4, geometry=Duct(0.6, Circular(0.01)));
+
+julia> Utilities.cell_centers(ch)
+0.075:0.15:0.525
+```
+"""
+function cell_centers(channel)
+    L = Symbolics.value(duct(channel).L)
+    L isa Real || throw(ArgumentError(
+        "the length of $(nameof(channel)) is a design knob: read it from a solution with " *
+        "cell_centers(sol, channel)"))
+    return _centers(L, length(channel.T))
+end
+
+function cell_centers(sol, channel)
+    # A length fixed by a number unwraps to it, even when a knob elsewhere in the duct made
+    # it symbolic.
+    L = Symbolics.value(duct(channel).L)
+    return _centers(L isa Real ? L : sol.ps[L], length(channel.T))
+end
+
+"""
+    _centers(L, n) -> AbstractRange
+
+The centers of `n` equal cells over a length `L`.
+"""
+_centers(L, n) = range(L / 2n, L - L / 2n; length=n)
+
+"""
     local_power_shift(power, relative_shift=1.0, percentile=90.0) -> Array
 
 A power shape with its hottest rows raised by `relative_shift` and the rest lowered to keep
