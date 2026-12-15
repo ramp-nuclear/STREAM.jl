@@ -98,11 +98,13 @@ The first term of ``\Delta p_i`` is friction, with ``f_i`` from the channel's fr
 is the weight of the coolant in the cell, with ``g`` the signed component of gravity along the
 flow: negative when the inlet is at the top, positive when it is at the bottom. Because
 ``\rho_i`` is evaluated at each cell's temperature, a hot channel is lighter than a cold one,
-and that difference is what drives natural circulation.
+and that difference is what drives natural circulation. A solution holds the two terms apart
+for each cell, as `dp_friction` and `dp_gravity`, and their sum as `dp`.
 
-The left side is the inertia of the coolant in the channel. It is small for one channel, but
-it makes the flow a differential variable, so a channel's flow responds to a pressure change
-over a time ``L/A`` times the flow resistance, rather than instantly.
+The left side is the inertia of the coolant in the channel, which a solution holds as
+`dP_inertia`. It is small for one channel, but it makes the flow a differential variable, so
+a channel's flow responds to a pressure change over a time ``L/A`` times the flow resistance,
+rather than instantly.
 
 ## Pressure and saturation
 

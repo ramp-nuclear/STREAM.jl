@@ -4,6 +4,22 @@
 Single-phase convective channel with `n` axial finite-volume cells, heated through a given
 convective coefficient. See the constructor method below for arguments and ports.
 
+# Variables
+Every channel reports these, read as `sol[ssys.ch.T]`. Per cell:
+- `T`: coolant temperature [°C]
+- `P`: static pressure [Pa], and `T_sat` and `T_ONB` [°C] at it
+- `v`: velocity [m/s], with `Re` and `Pe`
+- `q_wall`: heat into the cell from all faces [W], and `q_wall_<face>` from one
+- `dp`: pressure drop over the cell [Pa], the sum of `dp_friction`, wall friction, and
+  `dp_gravity`, the weight of the coolant
+
+For the whole channel:
+- `T_in`, `T_out`: temperature of the coolant entering and leaving [°C], whichever way it
+  flows
+- `dP`: `inlet.p - outlet.p` [Pa]
+- `dP_inertia`: the part of `dP` that accelerates the flow [Pa], `dP` less every cell's
+  `dp`, zero at a steady state
+
 Unrelated to `Base.Channel`, Julia's task-communication channel. `using STREAM.Components`
 leaves the name ambiguous between the two, so import it explicitly with
 `using STREAM.Components: Channel` or write `Components.Channel`.
@@ -121,13 +137,15 @@ function _channel_core(;
     T_up = ifelse.(ṁ >= 0, [T_inlet_fwd; T[1:(end - 1)]], [T[2:end]; T_inlet_rev])
     cp_face = (cₚ.(liquid, T_up) .+ cp_c) ./ 2
     f_c = darcy.(T_wall_c, T, ṁ, liquid, geometry)
+    friction_c = darcy_weisbach_dp.(ṁ, ρ_c, f_c, dz, Dh, A)
+    gravity_c = ρ_c .* g .* dz
     T_sat_c = Tsat.(liquid, P_c)
 
     eqs = _flat(
         # Energy balance, enthalpy form
         D.(T) .~ (abs(ṁ) .* cp_face .* (T_up .- T) .+ q_c) ./ (ρ_c .* cp_c .* A .* dz),
         # Darcy-Weisbach friction over the cell, plus its hydrostatic head
-        dp .~ darcy_weisbach_dp.(ṁ, ρ_c, f_c, dz, Dh, A) .+ ρ_c .* g .* dz,
+        dp .~ friction_c .+ gravity_c,
         ṁ + outlet.ṁ ~ 0,
         (L / A) * D(ṁ) ~ (inlet.p - outlet.p) - sum(dp),
         outlet.T ~ T[n],
@@ -140,6 +158,8 @@ function _channel_core(;
         vars.Re .~ Re_c,
         vars.Pe .~ Re_c .* Pr_c,
         vars.v .~ ṁ ./ (ρ_c .* A),
+        vars.dp_friction .~ friction_c,
+        vars.dp_gravity .~ gravity_c,
         vars.P .~ P_c,
         vars.T_sat .~ T_sat_c,
         # A wall cooler than the coolant has no onset to reach, and the correlation's
@@ -149,6 +169,7 @@ function _channel_core(;
         vars.q_wall .~ q_c,
         vars.T_out ~ ifelse(ṁ >= 0, T[n], T[1]),
         vars.dP ~ inlet.p - outlet.p,
+        vars.dP_inertia ~ (inlet.p - outlet.p) - sum(dp),
     )
     return (; eqs, obs)
 end
@@ -178,6 +199,8 @@ function _setup(geometry, n)
     @variables begin
         (T(t))[1:n] = fill(T_ROOM, n)
         (dp(t))[1:n]
+        (dp_friction(t))[1:n]
+        (dp_gravity(t))[1:n]
         (Re(t))[1:n]
         (Pe(t))[1:n]
         (v(t))[1:n]
@@ -188,6 +211,7 @@ function _setup(geometry, n)
         T_in(t)
         T_out(t)
         dP(t)
+        dP_inertia(t)
     end
     faces = _faces(geometry)
     T_wall = _per_face(:T_wall_, faces, n)
@@ -196,8 +220,9 @@ function _setup(geometry, n)
     @named inlet = FlowPort()
     @named outlet = FlowPort(; ṁ=-FLOW_START)
 
-    cells = map(scalarize, (; T, dp, Re, Pe, v, P, T_sat, T_ONB, q_wall))
-    vars = (; cells..., T_in, T_out, dP, T_wall, q_face)
+    cells = map(scalarize,
+                (; T, dp, dp_friction, dp_gravity, Re, Pe, v, P, T_sat, T_ONB, q_wall))
+    vars = (; cells..., T_in, T_out, dP, dP_inertia, T_wall, q_face)
     return vars, inlet, outlet
 end
 
@@ -207,8 +232,9 @@ end
 Every variable `_setup` declared, in one list for the `System`.
 """
 _all_variables(vars) =
-    vcat(vars.T, vars.dp, values(vars.T_wall)..., vars.Re, vars.Pe, vars.v, vars.P, vars.T_sat,
-         vars.T_ONB, vars.q_wall, values(vars.q_face)..., vars.T_in, vars.T_out, vars.dP)
+    vcat(vars.T, vars.dp, vars.dp_friction, vars.dp_gravity, values(vars.T_wall)..., vars.Re,
+         vars.Pe, vars.v, vars.P, vars.T_sat, vars.T_ONB, vars.q_wall, values(vars.q_face)...,
+         vars.T_in, vars.T_out, vars.dP, vars.dP_inertia)
 
 """
     _channel_system(; name, n, geometry, g, darcy, liquid, vars, inlet, outlet, q_face,

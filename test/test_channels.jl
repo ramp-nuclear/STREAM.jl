@@ -638,6 +638,11 @@ end
     @test sol[upright.ch.inlet.ṁ] ≈ sol_flat[flat.ch.inlet.ṁ] rtol = 1e-3
     head = sum(ρ(H2O, T) for T in sol[upright.ch.T]) / 10 * G_EARTH * 0.6
     @test sol[upright.ch.dP] - sol_flat[flat.ch.dP] ≈ head rtol = 1e-2
+    # Each cell reports friction and the coolant's weight apart, and dp is their sum.
+    @test all(iszero, sol_flat[flat.ch.dp_gravity])
+    @test sum(sol[upright.ch.dp_gravity]) ≈ head
+    @test sol[upright.ch.dp_friction] .+ sol[upright.ch.dp_gravity] ≈ sol[upright.ch.dp]
+    @test sol[upright.ch.dP_inertia] ≈ 0 atol = 1e-6
 end
 
 @testset "a wall cooler than the coolant reports saturation as its ONB temperature" begin
