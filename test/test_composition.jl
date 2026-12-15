@@ -21,6 +21,24 @@ function _mtr_pair(; n=4, nz=4, nx=2, power=1.0e3)
     return cac, fuel
 end
 
+"""The name of the constructor that built `sys`, as `@component` records it."""
+built_by(sys) = ModelingToolkit.get_gui_metadata(sys).type.name
+
+@testset "a component records the constructor that built it" begin
+    cac, fuel = _mtr_pair()
+    parts = [
+        cac,
+        fuel,
+        symmetric_plate(cac, fuel; name=:cell),
+        Pump(1.0; name=:pump),
+        LocalPressureDrop(; name=:entry, A1=2.0e-4, A2=1.0e-4),
+        Flapper(; name=:flap),
+        Environment(; name=:pool),
+    ]
+    @test built_by.(parts) == [:ChannelAndContacts, :HeatDiffusion, :symmetric_plate, :Pump,
+                               :LocalPressureDrop, :Flapper, :Environment]
+end
+
 # port helper
 @testset "port helper — indexed thermal port access on uncompiled CAC" begin
     cac, _ = _mtr_pair()

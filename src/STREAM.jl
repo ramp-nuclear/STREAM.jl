@@ -309,7 +309,7 @@ export Channel, Pump, Flapper, FrictionResistor, Gravity, Resistor, VolumetricFl
 export LocalPressureDrop, Inertia, HeatExchanger, bilinear_inertia
 export ResistorFromKnownPoint
 export ChannelAndContacts, ChannelHeatFlux, ConstantTemperature
-export ConvectiveBoundary, HeatDiffusion, Slab, Cylinder
+export ConvectiveBoundary, HeatDiffusion, Slab, Cylinder, body
 export PointKinetics, point_kinetics_steady_state, U235_LAMBDA, U235_BETA_K, U235_LAMBDA_K
 export ReactivityController
 export StateMachine, StateSchedule, trip!, reset!, machine_callbacks

@@ -8,7 +8,7 @@ pressure rise `outlet.p - inlet.p`, as Python STREAM's `dp_out`, and `ṁ`, the 
 inlet. A component states its relation between them and hands it to [`flow_relation`](@ref):
 
 ```julia
-function Resistor(R; name)
+@component function Resistor(R; name)
     two = HydraulicTwoPort(; name)
     @unpack Δp, ṁ = two
     @parameters R = R
@@ -87,7 +87,7 @@ An uncompiled `System`, the component, under the name `two` was built with.
 
 # Example
 ```julia
-function Resistor(R; name)
+@component function Resistor(R; name)
     two = HydraulicTwoPort(; name)
     @unpack Δp, ṁ = two
     @parameters R = R

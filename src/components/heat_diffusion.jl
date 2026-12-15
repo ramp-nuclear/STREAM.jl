@@ -117,6 +117,45 @@ function _areas_volumes(b::Cylinder)
 end
 
 """
+    _BodyKey
+
+The metadata key a [`HeatDiffusion`](@ref) stores its body under, read back by
+[`body`](@ref).
+"""
+struct _BodyKey end
+
+"""
+    body(solid) -> Union{Slab,Cylinder}
+
+The [`Slab`](@ref) or [`Cylinder`](@ref) a [`HeatDiffusion`](@ref) was built with. Every
+`HeatDiffusion` carries its own, compiled or not, so analysis reads the mesh and the
+materials off the solid rather than being handed them again.
+
+# Arguments
+- `solid`: a `HeatDiffusion` system, such as `ssys.cell.fuel`
+
+# Returns
+The solid's `Slab` or `Cylinder`.
+
+# Throws
+- `ArgumentError`: for a system that is not a `HeatDiffusion`
+
+# Example
+```julia
+meat = Solid(3000.0, 800.0, 60.0)
+plate = Slab(; x=range(0, 0.005, 3), z=range(0, 0.6, 5), y=0.07, material=meat)
+@named fuel = HeatDiffusion(plate)
+body(fuel).z   # the axial cell boundaries, 0.0:0.15:0.6
+```
+"""
+function body(sys::ModelingToolkit.AbstractSystem)
+    b = ModelingToolkit.getmetadata(sys, _BodyKey, nothing)
+    b === nothing && throw(ArgumentError(
+        "$(nameof(sys)) carries no body: only a HeatDiffusion does"))
+    return b
+end
+
+"""
     _has_inner_wall(body) -> Bool
 
 Whether the `x[1]` side is a surface. The axis of a solid rod is not: it has no area, so a port
@@ -166,8 +205,14 @@ A port left unconnected is adiabatic.
 # Returns
 Uncompiled `System` with the cell temperatures `T[1:nz, 1:nx]`.
 """
-function HeatDiffusion(body::Union{Slab,Cylinder}; name, axial::Bool=false, power_shape=nothing,
-                       power=nothing, T0=T_ROOM)
+@component function HeatDiffusion(
+    body::Union{Slab,Cylinder};
+    name,
+    axial::Bool=false,
+    power_shape=nothing,
+    power=nothing,
+    T0=T_ROOM,
+)
     (x, z), (x_contacts, z_contacts) = _mesh(body), _contacts(body)
     nx, nz = length(x) - 1, length(z) - 1
     Ax, Az, V = _areas_volumes(body)
@@ -202,7 +247,7 @@ function HeatDiffusion(body::Union{Slab,Cylinder}; name, axial::Bool=false, powe
     C = ρ.(body.material) .* cₚ.(body.material) .* V
     append!(eqs, vec(D.(T) .~ (net .+ power .* power_shape) ./ C))
     walls = reduce(vcat, [[lo; hi] for (_, lo, hi) in directions])
-    return assembly(eqs, walls...; name=name)
+    return ModelingToolkit.setmetadata(assembly(eqs, walls...; name=name), _BodyKey, body)
 end
 
 """
