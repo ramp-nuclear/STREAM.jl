@@ -7,18 +7,18 @@ convective coefficient. See the constructor method below for arguments and ports
 # Variables
 Every channel reports these, read as `sol[ssys.ch.T]`. Per cell:
 - `T`: coolant temperature [°C]
-- `P`: static pressure [Pa], and `T_sat` and `T_ONB` [°C] at it
+- `P`: static pressure at the cell's outlet-side face [Pa], and `T_sat` and `T_ONB` [°C] at it
 - `v`: velocity [m/s], with `Re` and `Pe`
 - `q_wall`: heat into the cell from all faces [W], and `q_wall_<face>` from one
-- `dp`: pressure drop over the cell [Pa], the sum of `dp_friction`, wall friction, and
-  `dp_gravity`, the weight of the coolant
+- `dp`: pressure drop over the cell [Pa], the sum of the three below
+- `dp_friction`: wall friction
+- `dp_gravity`: the weight of the coolant
+- `dp_inertia`: what accelerates the coolant, zero at a steady state
 
 For the whole channel:
 - `T_in`, `T_out`: temperature of the coolant entering and leaving [°C], whichever way it
   flows
-- `dP`: `inlet.p - outlet.p` [Pa]
-- `dP_inertia`: the part of `dP` that accelerates the flow [Pa], `dP` less every cell's
-  `dp`, zero at a steady state
+- `dP`: `inlet.p - outlet.p` [Pa], the sum of `dp` over the cells
 
 Unrelated to `Base.Channel`, Julia's task-communication channel. `using STREAM.Components`
 leaves the name ambiguous between the two, so import it explicitly with
@@ -72,9 +72,9 @@ end
                   T_wall=nothing) -> NamedTuple
 
 The equations every channel shares: the energy balance in enthalpy form with a face-averaged
-cp, mass conservation, the momentum ODE `(L/A)·D(ṁ)`, per-cell friction and hydrostatic head,
-port wiring, and the observables. A variant declares the variables, states how heat reaches
-each face, and splices what this returns into its own lists.
+cp, mass conservation, the momentum ODE `(L/A)·D(ṁ)`, per-cell friction, hydrostatic head and
+inertia, port wiring, and the observables. A variant declares the variables, states how heat
+reaches each face, and splices what this returns into its own lists.
 
 # Arguments
 - `n`: number of axial cells
@@ -113,7 +113,7 @@ function _channel_core(;
     L  = geometry.L
     dz = L / n
 
-    T, dp = vars.T, vars.dp
+    (; T, dp, dp_friction, dp_gravity, dp_inertia) = vars
     # A variant with no wall of its own hands the friction model the bulk temperature, which
     # makes the wall-to-bulk viscosity ratio exactly 1 and the correction a no-op.
     T_wall_c = something(T_wall, T)
@@ -137,17 +137,19 @@ function _channel_core(;
     T_up = ifelse.(ṁ >= 0, [T_inlet_fwd; T[1:(end - 1)]], [T[2:end]; T_inlet_rev])
     cp_face = (cₚ.(liquid, T_up) .+ cp_c) ./ 2
     f_c = darcy.(T_wall_c, T, ṁ, liquid, geometry)
-    friction_c = darcy_weisbach_dp.(ṁ, ρ_c, f_c, dz, Dh, A)
-    gravity_c = ρ_c .* g .* dz
+    # What the ends leave over once friction and weight are paid accelerates the flow.
+    dP_inertia = (inlet.p - outlet.p) - sum(dp_friction .+ dp_gravity)
     T_sat_c = Tsat.(liquid, P_c)
 
     eqs = _flat(
         # Energy balance, enthalpy form
         D.(T) .~ (abs(ṁ) .* cp_face .* (T_up .- T) .+ q_c) ./ (ρ_c .* cp_c .* A .* dz),
-        # Darcy-Weisbach friction over the cell, plus its hydrostatic head
-        dp .~ friction_c .+ gravity_c,
+        dp_friction .~ darcy_weisbach_dp.(ṁ, ρ_c, f_c, dz, Dh, A),
+        dp_gravity .~ ρ_c .* g .* dz,
+        dp_inertia .~ dP_inertia / n,
+        dp .~ dp_friction .+ dp_gravity .+ dp_inertia,
         ṁ + outlet.ṁ ~ 0,
-        (L / A) * D(ṁ) ~ (inlet.p - outlet.p) - sum(dp),
+        (L / A) * D(ṁ) ~ dP_inertia,
         outlet.T ~ T[n],
         inlet.T ~ T[1],
         # An equation, not an observable: it reads instream, which ModelingToolkit only
@@ -158,8 +160,6 @@ function _channel_core(;
         vars.Re .~ Re_c,
         vars.Pe .~ Re_c .* Pr_c,
         vars.v .~ ṁ ./ (ρ_c .* A),
-        vars.dp_friction .~ friction_c,
-        vars.dp_gravity .~ gravity_c,
         vars.P .~ P_c,
         vars.T_sat .~ T_sat_c,
         # A wall cooler than the coolant has no onset to reach, and the correlation's
@@ -169,7 +169,6 @@ function _channel_core(;
         vars.q_wall .~ q_c,
         vars.T_out ~ ifelse(ṁ >= 0, T[n], T[1]),
         vars.dP ~ inlet.p - outlet.p,
-        vars.dP_inertia ~ (inlet.p - outlet.p) - sum(dp),
     )
     return (; eqs, obs)
 end
@@ -201,6 +200,7 @@ function _setup(geometry, n)
         (dp(t))[1:n]
         (dp_friction(t))[1:n]
         (dp_gravity(t))[1:n]
+        (dp_inertia(t))[1:n]
         (Re(t))[1:n]
         (Pe(t))[1:n]
         (v(t))[1:n]
@@ -211,7 +211,6 @@ function _setup(geometry, n)
         T_in(t)
         T_out(t)
         dP(t)
-        dP_inertia(t)
     end
     faces = _faces(geometry)
     T_wall = _per_face(:T_wall_, faces, n)
@@ -221,8 +220,9 @@ function _setup(geometry, n)
     @named outlet = FlowPort(; ṁ=-FLOW_START)
 
     cells = map(scalarize,
-                (; T, dp, dp_friction, dp_gravity, Re, Pe, v, P, T_sat, T_ONB, q_wall))
-    vars = (; cells..., T_in, T_out, dP, dP_inertia, T_wall, q_face)
+                (; T, dp, dp_friction, dp_gravity, dp_inertia, Re, Pe, v, P, T_sat, T_ONB,
+                 q_wall))
+    vars = (; cells..., T_in, T_out, dP, T_wall, q_face)
     return vars, inlet, outlet
 end
 
@@ -232,9 +232,9 @@ end
 Every variable `_setup` declared, in one list for the `System`.
 """
 _all_variables(vars) =
-    vcat(vars.T, vars.dp, vars.dp_friction, vars.dp_gravity, values(vars.T_wall)..., vars.Re,
-         vars.Pe, vars.v, vars.P, vars.T_sat, vars.T_ONB, vars.q_wall, values(vars.q_face)...,
-         vars.T_in, vars.T_out, vars.dP, vars.dP_inertia)
+    vcat(vars.T, vars.dp, vars.dp_friction, vars.dp_gravity, vars.dp_inertia,
+         values(vars.T_wall)..., vars.Re, vars.Pe, vars.v, vars.P, vars.T_sat, vars.T_ONB,
+         vars.q_wall, values(vars.q_face)..., vars.T_in, vars.T_out, vars.dP)
 
 """
     _channel_system(; name, n, geometry, g, darcy, liquid, vars, inlet, outlet, q_face,

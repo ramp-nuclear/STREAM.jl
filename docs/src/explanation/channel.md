@@ -98,13 +98,16 @@ The first term of ``\Delta p_i`` is friction, with ``f_i`` from the channel's fr
 is the weight of the coolant in the cell, with ``g`` the signed component of gravity along the
 flow: negative when the inlet is at the top, positive when it is at the bottom. Because
 ``\rho_i`` is evaluated at each cell's temperature, a hot channel is lighter than a cold one,
-and that difference is what drives natural circulation. A solution holds the two terms apart
-for each cell, as `dp_friction` and `dp_gravity`, and their sum as `dp`.
+and that difference is what drives natural circulation.
 
-The left side is the inertia of the coolant in the channel, which a solution holds as
-`dP_inertia`. It is small for one channel, but it makes the flow a differential variable, so
-a channel's flow responds to a pressure change over a time ``L/A`` times the flow resistance,
-rather than instantly.
+The left side is the inertia of the coolant in the channel. It is small for one channel, but
+it makes the flow a differential variable, so a channel's flow responds to a pressure change
+over a time ``L/A`` times the flow resistance, rather than instantly. Each cell takes its
+share of it by length, ``(\Delta z/A)\,d\dot m/dt``.
+
+A solution holds the three terms apart for each cell, as `dp_friction`, `dp_gravity` and
+`dp_inertia`. Their sum is `dp`, which is ``\Delta p_i`` plus the cell's inertia. Over the
+channel `dp` adds up to ``p_\text{in} - p_\text{out}``, in a transient as at a steady state.
 
 ## Pressure and saturation
 
@@ -113,7 +116,9 @@ static plus dynamic ``\rho v^2/2``. Saturation depends on the static pressure, w
 works out from the inlet:
 
 ```math
-p_{s,i} = p_\text{in} - \sum_{j \le i} \Delta p_j - \frac{\dot m^2}{2\,\rho_i\,A^2}.
+p_{s,i} = p_\text{in}
+          - \sum_{j \le i} \left(\Delta p_j + \frac{\Delta z}{A}\,\frac{d\dot m}{dt}\right)
+          - \frac{\dot m^2}{2\,\rho_i\,A^2}.
 ```
 
 Each cell then reports its saturation temperature `T_sat` at ``p_{s,i}``, and its
