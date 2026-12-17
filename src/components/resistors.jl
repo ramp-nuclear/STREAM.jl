@@ -17,7 +17,7 @@ laminar/turbulent blend and, if asked for, the heated-wall viscosity correction.
 # Ports
 - `inlet`, `outlet` -- `FlowPort` (pressure, mass flow, temperature)
 """
-function FrictionResistor(;
+@component function FrictionResistor(;
     name,
     geometry::Duct,
     darcy::AbstractDarcyFactor=Blasius(),
@@ -50,7 +50,7 @@ Hydrostatic pressure change for a vertical elevation change, `ΔP = ρ g H`.
 # Ports
 - `inlet`, `outlet` -- `FlowPort` (pressure, mass flow, temperature)
 """
-function Gravity(H, g=G_EARTH; name, liquid::AbstractLiquid=coolant())
+@component function Gravity(H, g=G_EARTH; name, liquid::AbstractLiquid=coolant())
     two = HydraulicTwoPort(; name)
     @unpack inlet, Δp = two
     @parameters H = H
@@ -69,7 +69,7 @@ Generic flow resistance with a fixed resistance coefficient.
 # Ports
 - `inlet`, `outlet` -- `FlowPort` (pressure, mass flow, temperature)
 """
-function Resistor(R; name)
+@component function Resistor(R; name)
     two = HydraulicTwoPort(; name)
     @unpack Δp, ṁ = two
     @parameters R = R
@@ -111,7 +111,7 @@ Uncompiled `System` with `inlet` and `outlet` ports.
 - `ArgumentError`: when a value the behaviour needs is missing, when a parabolic `dp` is
   positive, or for an unknown behaviour
 """
-function ResistorFromKnownPoint(;
+@component function ResistorFromKnownPoint(;
     name, dp=nothing, ṁ=nothing, behavior::Symbol=:parabolic, T=nothing,
     liquid::AbstractLiquid=coolant(),
 )
@@ -164,7 +164,7 @@ another function of the same type, as `vfr.k_fn => g`.
 # Ports
 - `inlet`, `outlet` -- `FlowPort` (pressure, mass flow, temperature)
 """
-function VolumetricFlowResistor(;
+@component function VolumetricFlowResistor(;
     name,
     k::Union{Real,Function},
     klow::Real=0.0,
@@ -204,7 +204,7 @@ the roles swapped under reversal. The `ṁ·|ṁ|` form keeps the drop direction
 # Ports
 - `inlet`, `outlet` -- `FlowPort` (pressure, mass flow, temperature)
 """
-function LocalPressureDrop(; name, A1, A2, liquid::AbstractLiquid=coolant())
+@component function LocalPressureDrop(; name, A1, A2, liquid::AbstractLiquid=coolant())
     two = HydraulicTwoPort(; name)
     @unpack inlet, Δp, ṁ = two
     T_in = instream(inlet.T)

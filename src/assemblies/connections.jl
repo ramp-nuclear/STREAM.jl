@@ -146,7 +146,7 @@ elimination over integer coefficients.
 # Returns
 Uncompiled `System`.
 """
-function _FlowWeight(k::Union{Integer,Rational}; name)
+@component function _FlowWeight(k::Union{Integer,Rational}; name)
     q = Rational(k)
     @named inlet = FlowPort()
     @named outlet = FlowPort()

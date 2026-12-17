@@ -303,7 +303,7 @@ expression in `t`. See [Bind a wall temperature or heat flux](@ref).
 - `inlet`, `outlet` -- `FlowPort` (mass + momentum + stream T)
   *No thermal ports: see the external-input variables above.*
 """
-function Channel(;
+@component function Channel(;
     name,
     n::Int,
     geometry::Duct,
@@ -377,7 +377,7 @@ connections = [
 - `inlet`, `outlet` -- `FlowPort` (mass + momentum + stream T)
   *No heat-flux ports: see the external-input variables above.*
 """
-function ChannelHeatFlux(;
+@component function ChannelHeatFlux(;
     name,
     n::Int,
     geometry::Duct,
@@ -431,7 +431,7 @@ heated width.
 - `thermal_<face>[1:n]` -- a `ThermalPort` array per face, one port per axial cell, such as
   `thermal_left`
 """
-function ChannelAndContacts(;
+@component function ChannelAndContacts(;
     name,
     n::Int,
     geometry::Duct,

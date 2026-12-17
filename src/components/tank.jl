@@ -91,9 +91,19 @@ and the parameter `pinned`.
 # Throws
 - `ArgumentError`: for a tank with no ports, or a level-dependent `area` with no `volume`
 """
-function Tank(; name, area, L0, ports::NamedTuple, liquid::AbstractLiquid=coolant(),
-              p_surface=ATM, T0=T_ROOM, fixed_temperature::Bool=true, volume=nothing,
-              Q_ext=0.0, g=G_EARTH)
+@component function Tank(;
+    name,
+    area,
+    L0,
+    ports::NamedTuple,
+    liquid::AbstractLiquid=coolant(),
+    p_surface=ATM,
+    T0=T_ROOM,
+    fixed_temperature::Bool=true,
+    volume=nothing,
+    Q_ext=0.0,
+    g=G_EARTH,
+)
     isempty(ports) && throw(ArgumentError("a Tank needs at least one port"))
     area isa Function && volume === nothing && throw(ArgumentError(
         "a level-dependent area needs `volume`, the liquid volume as a function of level",
@@ -185,7 +195,7 @@ inseries(pool.bottom, breach, ambient.port)
 # Returns
 Uncompiled `System`.
 """
-function Environment(; name, p=ATM, T=T_ROOM)
+@component function Environment(; name, p=ATM, T=T_ROOM)
     @parameters p_env = p T_env = T
     @named port = FlowPort()
     return assembly([port.p ~ p_env, port.T ~ T_env], port; name)

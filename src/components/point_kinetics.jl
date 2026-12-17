@@ -180,7 +180,7 @@ feedback component, plus the callable parameter `rho_c_fn`.
 **Important:** with `temp_worth` set, the `T_source` unknowns are free until
 `temperature_feedback` binds them; do that and compose before `mtkcompile`.
 """
-function PointKinetics(
+@component function PointKinetics(
     rho_c_fn::Any;
     name,
     Lambda=U235_LAMBDA,

@@ -27,14 +27,14 @@ network topology -- correct physics (distributed + concentrated).
 # Ports
 - `inlet`, `outlet` -- `FlowPort` (pressure, mass flow, temperature)
 """
-function Inertia(L_over_A::Real; name)
+@component function Inertia(L_over_A::Real; name)
     two = HydraulicTwoPort(; name)
     @unpack Δp, ṁ = two
     @parameters L_over_A = L_over_A
     return flow_relation(two, [Δp ~ -L_over_A * D(ṁ)])
 end
 
-function Inertia(L_over_A::Function; name)
+@component function Inertia(L_over_A::Function; name)
     two = HydraulicTwoPort(; name)
     @unpack Δp, ṁ = two
     @variables L_eff(t)
@@ -98,7 +98,11 @@ conns = [..., faces((wall, :thermal) => (cac, :thermal_left))]
 # Throws
 `DimensionMismatch` when a vector `T` does not have length `n`.
 """
-function ConstantTemperature(T; n::Int=(T isa AbstractVector ? length(T) : 1), name)
+@component function ConstantTemperature(
+    T;
+    n::Int=(T isa AbstractVector ? length(T) : 1),
+    name,
+)
     thermal = [ThermalPort(; name=Symbol(:thermal, i)) for i in 1:n]
     if T isa AbstractVector
         length(T) == n ||

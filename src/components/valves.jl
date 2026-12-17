@@ -55,10 +55,17 @@ moves flow between its paths; an orifice is where the loop loses its coolant.
 # Returns
 Uncompiled `System`, with the open fraction as the variable `xi`.
 """
-function Flapper(; name, f=1.0, area=1.0, open_rate=1.0,
-                 machine::StateMachine=StateMachine(; initial_state=:CLOSED),
-                 open_state=:OPEN, open_fraction=nothing, dp_linear=1.0,
-                 liquid::AbstractLiquid=coolant())
+@component function Flapper(;
+    name,
+    f=1.0,
+    area=1.0,
+    open_rate=1.0,
+    machine::StateMachine=StateMachine(; initial_state=:CLOSED),
+    open_state=:OPEN,
+    open_fraction=nothing,
+    dp_linear=1.0,
+    liquid::AbstractLiquid=coolant(),
+)
     fraction = open_fraction === nothing ?
         _Opening(machine, open_state, open_rate) : open_fraction
     @parameters f = f
@@ -140,9 +147,17 @@ Uncompiled `System`, with the open fraction as the variable `xi`, and with `cc` 
 throat pressure `p_throat` [Pa] and the throat `subcooling` [K], the saturation temperature at
 `p_throat` less the liquid temperature.
 """
-function Orifice(; name, area, cd, machine::StateMachine=StateMachine(; initial_state=:SHUT),
-                 open_state=:OPEN, open_rate=10.0, dp_linear=1.0, cc=nothing,
-                 liquid::AbstractLiquid=coolant())
+@component function Orifice(;
+    name,
+    area,
+    cd,
+    machine::StateMachine=StateMachine(; initial_state=:SHUT),
+    open_state=:OPEN,
+    open_rate=10.0,
+    dp_linear=1.0,
+    cc=nothing,
+    liquid::AbstractLiquid=coolant(),
+)
     fraction = _Opening(machine, open_state, open_rate)
     cd isa Function && return _Valve(; name, area, fraction, dp_linear, cc, liquid, cd_of_Re=cd)
     @parameters cd = cd

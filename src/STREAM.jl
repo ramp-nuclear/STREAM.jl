@@ -309,7 +309,7 @@ export Channel, Pump, Flapper, FrictionResistor, Gravity, Resistor, VolumetricFl
 export LocalPressureDrop, Inertia, HeatExchanger, bilinear_inertia
 export ResistorFromKnownPoint
 export ChannelAndContacts, ChannelHeatFlux, ConstantTemperature
-export ConvectiveBoundary, HeatDiffusion, Slab, Cylinder
+export ConvectiveBoundary, HeatDiffusion, Slab, Cylinder, body
 export PointKinetics, point_kinetics_steady_state, U235_LAMBDA, U235_BETA_K, U235_LAMBDA_K
 export ReactivityController
 export StateMachine, StateSchedule, trip!, reset!, machine_callbacks
@@ -452,8 +452,8 @@ A problem says what to solve and which inputs are uncertain, and computes nothin
 [`FunctionUQ`](@ref) for a plain function, [`SteadyUQ`](@ref) for the steady state of a compiled
 system, [`TransientUQ`](@ref) for a transient of one. Two calls compute.
 [`local_sensitivities`](@ref) solves the nominal state and differentiates the outputs there,
-and [`uq`](@ref) propagates [`Uncertainty`](@ref)s through those derivatives to first order.
-[`monte_carlo`](@ref) samples the problem instead, for where first order is not enough. The
+and [`uq`](@ref) propagates [`Uncertainty`](@ref)s through those derivatives to first order,
+with [`contributions`](@ref) splitting the result by input. [`monte_carlo`](@ref) samples the problem instead, for where first order is not enough. The
 derivatives come from forward-mode automatic differentiation, and a steady state is
 differentiated through the implicit function theorem rather than through its solver.
 
@@ -484,7 +484,7 @@ include("uq/inputs.jl")
 include("uq/uncertainty.jl")
 include("uq/sampling.jl")
 export FunctionUQ, SteadyUQ, TransientUQ, LocalSensitivities, local_sensitivities, jacobian
-export Uncertainty, as_absolute, uq, measurements, monte_carlo
+export Uncertainty, as_absolute, uq, contributions, table, measurements, monte_carlo
 end
 
 # The public surface. Everything not listed here is reached through its module.

@@ -39,7 +39,7 @@ a resistor in series for one. See [Heat exchangers and the heat sink](@ref).
 Uncompiled `System`. With a `UA` it has the observed `Q`, the heat the liquid takes up [W],
 negative when the sink cools it.
 """
-function HeatExchanger(T_bc; UA=nothing, liquid::AbstractLiquid=coolant(), name)
+@component function HeatExchanger(T_bc; UA=nothing, liquid::AbstractLiquid=coolant(), name)
     pars = @parameters T_bc = T_bc
     @named inlet = FlowPort()
     @named outlet = FlowPort(; ṁ=-FLOW_START)
@@ -102,9 +102,13 @@ Uncompiled `System`. The observed `Q` is the heat into the primary [W], negative
 primary is the hot side. Each side has `T_in` (the temperature arriving, whichever way it
 flows), `C` and `ΔT`, the rise from its inlet to its outlet.
 """
-function HeatExchanger(; UA, arrangement::HTC.AbstractArrangement=HTC.Counterflow(),
-                       primary_liquid::AbstractLiquid=coolant(),
-                       secondary_liquid::AbstractLiquid=H2O, name)
+@component function HeatExchanger(;
+    UA,
+    arrangement::HTC.AbstractArrangement=HTC.Counterflow(),
+    primary_liquid::AbstractLiquid=coolant(),
+    secondary_liquid::AbstractLiquid=H2O,
+    name,
+)
     primary = _ExchangerSide(; liquid=primary_liquid, name=:primary)
     secondary = _ExchangerSide(; liquid=secondary_liquid, name=:secondary)
     vars = @variables Q(t)
@@ -136,7 +140,7 @@ end
 One side of the two-stream [`HeatExchanger`](@ref): a two-port that passes its flow through
 with no pressure drop and raises its temperature by the unknown `ΔT`, which the exchanger sets.
 """
-function _ExchangerSide(; liquid, name)
+@component function _ExchangerSide(; liquid, name)
     @named inlet = FlowPort()
     @named outlet = FlowPort(; ṁ=-FLOW_START)
     vars = @variables T_in(t) C(t) ΔT(t)
