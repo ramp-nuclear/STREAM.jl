@@ -487,11 +487,49 @@ export FunctionUQ, SteadyUQ, TransientUQ, LocalSensitivities, local_sensitivitie
 export Uncertainty, as_absolute, uq, contributions, table, measurements, monte_carlo
 end
 
+"""
+    STREAM.Studies
+
+Parameter studies: one compiled system solved over a grid of parameter values, and the usual
+questions asked of the result.
+
+[`sweep`](@ref) solves the grid, with the limits the design has to respect declared on it once
+by [`at_least`](@ref) and [`at_most`](@ref). [`profile`](@ref) gives a quantity cell by cell,
+[`field`](@ref) gives one over a solid, and [`collapse`](@ref) reduces each case to one number,
+such as the smallest margin. [`required`](@ref) turns the question around and gives the value of
+a parameter at which a limit is met, and [`binding`](@ref) the limit met first. Each answer is a
+table, read with [`table`](@ref STREAM.UQ.table).
+
+With a Makie backend such as CairoMakie.jl loaded, `plot(answer)` draws an answer, and
+[`limit!`](@ref), [`shade!`](@ref) and the other layers add to an axis of your own. Makie
+exports a `Label` too, so name this one: `using STREAM.Studies: Label`.
+
+This takes the place of Python STREAM's `stream.viz`.
+"""
+module Studies
+using ModelingToolkit: Symbolics, unknowns
+using OrdinaryDiffEq.SciMLBase: successful_retcode
+using Statistics: mean
+using SymbolicIndexingInterface: is_parameter
+using ..Components: Slab, Cylinder, body
+using ..STREAM: solve_steady
+using ..UQ: UQ, SteadyUQ, local_sensitivities, table, uq
+include("studies/sweep.jl")
+include("studies/answers.jl")
+include("studies/required.jl")
+include("studies/drawing.jl")
+export sweep, holes, at_least, at_most, issafe, Label, Limit, Sweep
+export profile, collapse, field, required, binding, crossings, table
+export AbstractAnswer, Profile, Collapsed, Field, Required, cell_outlines, cell_axes
+export look, look!, study_theme, limit!, shade!, crossings!, unmet!, holes!
+export legend!, legend_blocks
+end
+
 # The public surface. Everything not listed here is reached through its module.
 
 # Submodules
 export Substances, HTC, Friction, LocalLoss, Thresholds, Components, DecayHeat
-export Assemblies, Utilities, UQ
+export Assemblies, Utilities, UQ, Studies
 
 # Coolant and solid properties, their aliases, the two coolants, and Solid
 export density, vapor_density, specific_heat, viscosity, conductivity

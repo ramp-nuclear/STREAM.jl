@@ -1,0 +1,293 @@
+"""
+    plot(answer; color, linestyle, marker, col, figure=(;), axis=(;), layers...) -> Figure
+
+Draw the answer to a question asked of a [`Sweep`](@ref STREAM.Studies.Sweep): lines for a
+[`Profile`](@ref STREAM.Studies.Profile), a [`Required`](@ref STREAM.Studies.Required) and a
+[`Collapsed`](@ref STREAM.Studies.Collapsed) against one parameter, a filled contour map for one
+against two, and the solid's own cells for a [`Field`](@ref STREAM.Studies.Field).
+
+# Arguments
+- `color`, `linestyle`, `marker`: the parameter each tells the lines apart by, or
+  `:quantity`. What varies and is not named takes the next free one
+- `col`: the parameter, or `:quantity`, that gives each of its values a panel
+- `figure`, `axis`: attributes for Makie's `Figure` and `Axis`, which replace what the answer
+  would write: `axis=(; title="Margin", yscale=log10)`
+- `layers`: one keyword for each thing drawn. It takes `false` to leave the layer out, `true`
+  to draw it as [`look`](@ref STREAM.Studies.look) says, or a `NamedTuple` of changes to that
+
+| layer | without asking | what it draws |
+|:--|:--|:--|
+| `lines` | yes | the lines |
+| `bridge` | yes | a dotted straight line across cases with no result, between solved ones; `(; plain=true)` draws the line through as if they were not swept |
+| `band` | yes | the uncertainty band; `(; split=true)` shows its systematic part |
+| `contour`, `cells` | yes | the body of a map and of a field. They take changes only |
+| `limit` | yes | the declared limits, [`limit!`](@ref STREAM.Studies.limit!) |
+| `shade` | no | the unsafe side, [`shade!`](@ref STREAM.Studies.shade!) |
+| `crossing` | no | where each curve meets its limit, [`crossings!`](@ref STREAM.Studies.crossings!) |
+| `unmet` | yes | limits not met in the solved range, [`unmet!`](@ref STREAM.Studies.unmet!) |
+| `holes` | yes | the part of a map with no result, [`holes!`](@ref STREAM.Studies.holes!) |
+| `colorbar`, `legend` | yes | the keys. The legend's `position` is `:right`, or `:lt`, `:lb`, `:rt` or `:rb` inside the axis |
+
+`lines`, `contour`, `cells`, `colorbar` and `legend` pass their keywords on to Makie.
+
+# Throws
+- `ArgumentError`: for an answer with no rows, quantities of different units on one axis, more
+  parameters than there are ways to tell lines apart, or a keyword a layer does not take
+"""
+function Makie.plot(
+    a::AbstractAnswer;
+    col=nothing,
+    figure=(;),
+    axis=(;),
+    limit=true,
+    shade=false,
+    crossing=false,
+    unmet=true,
+    holes=true,
+    colorbar=true,
+    legend=true,
+    body...,
+)
+    _check_rows(a)
+    return with_theme(study_theme()) do
+        panels = _panels(a, col)
+        fig = Figure(; size=_size(a, col, length(panels)), look().figure..., figure...)
+        axes = map(enumerate(panels)) do (k, panel)
+            Axis(fig[1, k]; _axis(a, panel.title, k)..., axis...)
+        end
+        length(axes) > 1 && linkaxes!(axes...)
+        drawn = map(axes, panels) do ax, panel
+            d = plot!(ax, a; panel.rows, col, body...)
+            isempty(panel.rows) && text!(ax, 0.5, 0.5; text="no result", space=:relative,
+                                         align=(:center, :center), color=look().ink)
+            _add!(limit!, ax, d, limit)
+            _add!(shade!, ax, d, shade)
+            _add!(crossings!, ax, d, crossing)
+            _add!(unmet!, ax, d, unmet)
+            _add!(holes!, ax, d, holes)
+            return d
+        end
+        _keys!(fig, drawn, _layer(:colorbar, colorbar), _layer(:legend, legend))
+        isnothing(col) || isempty(_subtitle(a)) || Makie.Label(
+            fig[0, 1:length(axes)], _subtitle(a); color=look().ink, fontsize=13)
+        return fig
+    end
+end
+
+"""
+    plot!(ax, answer; rows=table(answer), color, linestyle, marker, col, lines, bridge, band,
+          contour, cells) -> drawn
+
+Draw an answer into an axis, without its limits or a legend, and return what was drawn for
+[`limit!`](@ref STREAM.Studies.limit!), [`shade!`](@ref STREAM.Studies.shade!),
+[`crossings!`](@ref STREAM.Studies.crossings!), [`unmet!`](@ref STREAM.Studies.unmet!),
+[`holes!`](@ref STREAM.Studies.holes!) and
+[`legend_blocks`](@ref STREAM.Studies.legend_blocks) to add to.
+
+The keywords are those of `plot`. `rows` draws only some of the answer's rows, and `col` names
+what differs between them and the rest, so that the lines are not told apart by it.
+"""
+function Makie.plot!(ax::Axis, a::AbstractAnswer; rows=a.rows, col=nothing, body...)
+    _check_rows(a)
+    known = _keywords(a)
+    issubset(keys(body), known) || throw(ArgumentError(
+        "this figure takes no $(join(setdiff(keys(body), known), ", ")); its own keywords are " *
+        join(known, ", ")))
+    _ismap(a) && return _draw_map!(ax, a, rows; body...)
+    return _draw!(ax, a, rows, col; body...)
+end
+
+"""
+    _keywords(answer) -> Tuple
+
+The keywords of `plot!` for what an answer is drawn as.
+"""
+_keywords(a) = _ismap(a) ? (:contour,) : (:color, :linestyle, :marker, :lines, :bridge, :band)
+_keywords(::Field) = (:cells,)
+
+_check_rows(a) =
+    isempty(a.rows) && throw(ArgumentError("there is nothing to draw: no case has a result"))
+
+"""
+    Drawn
+
+What `plot!` drew into one axis, which the other layers read so that they agree with it. Each
+keeps the `answer`, and in `notes` the legend entries of the layers added so far.
+"""
+abstract type Drawn end
+
+_note!(d::Drawn, element, text) = push!(d.notes, element => text)
+
+_ismap(::AbstractAnswer) = false
+_ismap(a::Collapsed) = length(a.versus) == 2
+_islines(a::AbstractAnswer) = !_ismap(a)
+_islines(::Field) = false
+
+"""
+    _panels(answer, col) -> Vector of (; title, rows)
+"""
+_panels(a, ::Nothing) = [(; title=_subtitle(a), a.rows)]
+function _panels(a, col)
+    column = _told_by(a, col)
+    cases = col === :quantity ? a.rows : [a.rows; _missed(a)]
+    levels = unique(getproperty.(cases, column))
+    col === :quantity || sort!(levels)
+    return [(; title=col === :quantity ? _result_label(a, level).text :
+                     _describe(a.study, [col => level]),
+             rows=filter(r -> r[column] == level, a.rows)) for level in levels]
+end
+
+_missed(a) = a.missed
+_missed(::Required) = NamedTuple[]
+
+"""
+    _told_by(answer, key) -> Symbol
+
+The column of the parameter or `:quantity` that `key` names, which must be in the rows.
+"""
+function _told_by(a, key)
+    column = _column(key)
+    haskey(first(a.rows), column) ||
+        throw(ArgumentError("$column is not in this answer, so nothing can be told apart by it"))
+    return column
+end
+
+_size(_, ::Nothing, _) = look().size.lines
+_size(::Field, ::Nothing, _) = look().size.field
+function _size(_, _, n)
+    width, height = look().size.panel
+    return (140 + width * n, height)
+end
+
+"""
+    _axis(answer, title, k) -> NamedTuple
+
+The attributes of the axis of panel `k`.
+"""
+function _axis(a, title, k)
+    x, y = _axes(a)
+    return (; title, xlabel=_axis_text(x), ylabel=k == 1 ? _axis_text(y) : "",
+            yticklabelsvisible=k == 1, xgridvisible=_islines(a), ygridvisible=_islines(a))
+end
+
+"""
+    _axes(answer) -> (x, y)
+
+The [`Label`](@ref STREAM.Studies.Label)s of the two axes.
+"""
+_axes(a::Field) = a.axes
+_axes(a::Required) = (_label(a.study, _versus(a)), _label(a.study, a.solve_for))
+_axes(a::Collapsed) =
+    (_label(a.study, first(a.versus)),
+     _ismap(a) ? _label(a.study, last(a.versus)) : _value_label(a))
+function _axes(a::Profile)
+    numbered = all(r -> r.along == r.cell, a.rows)
+    x = numbered ? Label("Cell") : _lookup(a.study.labels, :along, Label("Position"))
+    return x, _value_label(a)
+end
+
+_versus(a::Required) = isnothing(a.versus) ?
+    throw(ArgumentError("pass versus to required, to draw its answer against a parameter")) :
+    a.versus
+
+"""
+    _value_label(answer) -> Label
+
+What the values of an answer are: its quantities, with their reducers, in their shared unit.
+"""
+function _value_label(a)
+    labels = _value_labels(a)
+    allequal((l.unit, l.scale) for l in labels) || throw(ArgumentError(
+        "$(join((l.text for l in labels), ", ")) have different units or scales, so they do " *
+        "not share an axis: draw them separately"))
+    return Label(join((l.text for l in labels), ", "), first(labels).unit, first(labels).scale)
+end
+
+_value_labels(a) = [_label(a.study, q) for q in a.quantities]
+_value_labels(a::Collapsed) = map(a.quantities, a.reducers, a.labels) do q, reducer, own
+    isnothing(own) || return own
+    (; text, unit, scale) = _label(a.study, q)
+    return Label(_reducer_text(reducer) * text, unit, scale)
+end
+
+function _reducer_text(f)
+    f === identity && return ""
+    f === minimum && return "min "
+    f === maximum && return "max "
+    return startswith(string(nameof(f)), '#') ? "" : "$(nameof(f)) "
+end
+
+"""
+    _subtitle(answer) -> String
+
+What the axes do not say: the targets of a `Required`, the parameters held at one value, and
+the bound.
+"""
+function _subtitle(a)
+    s = a.study
+    held = [p => only(l) for (p, l) in zip(s.parameters, s.levels)
+            if length(l) == 1 && !any(f -> _same(first(f), p), a.at)]
+    return join(filter(!isempty, [_targets(a), _describe(s, [a.at; held]), _bound(a)]), "; ")
+end
+
+_targets(_) = ""
+_targets(a::Required) = join(unique(map(a.rows) do r
+    label = _result_label(a, r.quantity)
+    "$(label.text) = $(_in_unit(label, r.target; given=true))"
+end), ", ")
+
+_bound(_) = ""
+_bound(a::Union{Collapsed,Required}) =
+    a.bound === :nominal ? "" :
+    "$(a.bound) bound" * (a.sigma == 1 ? "" : ", $(_number(a.sigma))σ")
+
+"""
+    _keys!(fig, drawn, colorbar, legend)
+
+Add the color bar and the legend of the panels `drawn` to a figure.
+"""
+function _keys!(fig, drawn, colorbar, legend)
+    n = length(drawn)
+    below = !_islines(first(drawn).answer)
+    if below && !isnothing(colorbar)
+        n += 1
+        Colorbar(fig[1, n], first(drawn).body; label=_axis_text(first(drawn).value),
+                 labelcolor=look().ink, colorbar...)
+    end
+    isnothing(legend) && return
+    (; position) = legend
+    haskey(INSIDE, position) || position === :right || throw(ArgumentError(
+        "a legend's position is :right, or inside the axis :lt, :lb, :rt or :rb, not :$position"))
+    blocks, rest = legend_blocks(drawn...), Base.structdiff(legend, (; position))
+    if below
+        legend!(fig[2, 1:n], blocks; orientation=:horizontal, tellheight=true, rest...)
+    elseif position === :right
+        legend!(fig[1, n + 1], blocks; rest...)
+    else
+        halign, valign = INSIDE[position]
+        legend!(fig[1, n], blocks; tellwidth=false, tellheight=false, halign, valign,
+                margin=(10, 10, 10, 10), rest...)
+    end
+end
+
+const INSIDE =
+    (; lt=(:left, :top), lb=(:left, :bottom), rt=(:right, :top), rb=(:right, :bottom))
+
+function Studies.legend!(position, blocks; kwargs...)
+    isempty(blocks) || Legend(position, getproperty.(blocks, :elements),
+                              getproperty.(blocks, :texts), getproperty.(blocks, :title);
+                              kwargs...)
+end
+
+function Studies.legend_blocks(drawn::Drawn...)
+    notes = unique(last, [note for d in drawn for note in d.notes])
+    layers = (; title="", elements=first.(notes), texts=last.(notes))
+    return [_told_apart(drawn); isempty(notes) ? [] : [layers]]
+end
+
+"""
+    _told_apart(drawn) -> Vector{<:NamedTuple}
+
+The legend blocks of what the lines are told apart by.
+"""
+_told_apart(_) = []

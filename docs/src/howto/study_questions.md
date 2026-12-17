@@ -1,0 +1,131 @@
+# Ask your own question of a study
+
+[A parameter study](../tutorials/10_parameter_study.md) sweeps a power and a flow, and judges the
+worst cell against a limit. This page sweeps a dimension instead, and asks for the outlet, the
+place of the hottest cell, and a temperature that is nobody's limit. The plate is the tutorial's,
+with fewer cells, a pump that holds its head, and the channel gap as a *design knob*, explained
+in [Scan a design parameter](design_knobs.md):
+
+```@example questions
+using STREAM
+using STREAM.Components: Pump, HeatExchanger, HeatDiffusion, Slab, ChannelAndContacts
+using STREAM.Assemblies: inseries, symmetric_plate
+using STREAM.Studies: sweep, collapse, required, table, at_most, Label
+using STREAM.Utilities: cosine_shape
+using ModelingToolkit: @named, mtkcompile
+using CairoMakie
+
+gap = @design_knob gap = 0.0024
+n = 10
+z_edges = range(0.0, 0.6; length=n + 1)
+plate = Slab(; x=range(0.0, 0.00127; length=5), z=z_edges, y=0.063,
+             material=Solid(2700.0, 900.0, 180.0))
+@named fuel = HeatDiffusion(plate; power=2.5e4, power_shape=repeat(cosine_shape(z_edges, 1.4) ./ 4, 1, 4))
+@named ch = ChannelAndContacts(; n, g=-G_EARTH,
+                               geometry=Duct(0.6, Rectangular(0.067, gap); heated=0.063))
+@named cell = symmetric_plate(ch, fuel)
+@named pump = Pump(2.0e4)
+@named hx = HeatExchanger(40.0)
+@named loop = assembly([inseries(pump, hx, cell.ch, pump), pump.outlet.p ~ 1.7e5],
+                       pump, hx, cell)
+sys = mtkcompile(loop)
+power, channel = sys.cell.fuel.power, sys.cell.ch
+wall = channel.T_wall_left
+nothing # hide
+```
+
+## Sweep a dimension
+
+A knob is swept like any other parameter. The second argument is the operating point every case
+starts from, here a flow near what this pump drives:
+
+```@example questions
+study = sweep(sys, [channel.inlet.ṁ => 0.6],
+              gap => [0.0018, 0.0021, 0.0024, 0.0027, 0.0030], power => (30:20:110) .* 1e3;
+              limits=wall => at_most(125.0),
+              labels=[gap => Label("Channel gap", "mm", 1e3),
+                      power => Label("Power per plate", "kW", 1e-3),
+                      wall => Label("Wall temperature", "°C"),
+                      channel.T => Label("Coolant temperature", "°C")])
+```
+
+The start matters more here than in the tutorial, where the pump sets the flow. Started from
+the default 0.1 kg/s, some cases of this loop do not converge. At 2.4 mm and 40 kW, a power
+between two of those swept here, the solver even reports success with a wall at 2000 °C,
+where the equations balance but the correlations mean nothing. So plot the worst cell first,
+and look for a point that does not belong with its neighbours:
+
+```@example questions
+plot(collapse(study, wall; versus=gap))
+```
+
+When no start suits every case, `solver=DynamicSS(Rodas5P())` integrates each one to its steady
+state, as [Get a steady solve to converge](steady_solve.md) describes. `sweep` hands it, and any
+other keyword it does not know, to [`solve_steady`](@ref).
+
+## Reduce a case your own way
+
+A quantity with a limit is reduced to its worst cell. Write `quantity => reducer` for anything
+else. The reducer is a function of the values along the channel, so `last` is the outlet:
+
+```@example questions
+plot(collapse(study, channel.T => last; versus=gap))
+```
+
+`argmax` gives the number of the hottest cell rather than a temperature, so it takes a label of
+its own. Not every answer needs a figure, and [`table`](@ref STREAM.UQ.table) gives its numbers:
+
+```@example questions
+hottest = collapse(study, wall => argmax => Label("Hottest cell"); versus=gap, at=power => 1.1e5)
+[(; row.gap, row.value) for row in table(hottest)]
+```
+
+A function of the solution works where a variable does. Here, the largest difference between the
+wall and the coolant beside it:
+
+```@example questions
+film(sol) = sol[wall] .- sol[channel.T]
+plot(collapse(study, film => maximum => Label("Wall above coolant", "K"); versus=gap))
+```
+
+## Ask for a value that is not a limit
+
+[`required`](@ref STREAM.Studies.required) looks for the declared limit unless `equals` names
+another value. The power that brings the outlet to 60 °C, labelled as the outlet:
+
+```@example questions
+sixty = required(study, channel.T => last => Label("Outlet temperature", "°C");
+                 solve_for=power, versus=gap, equals=60.0)
+plot(sixty)
+```
+
+The outlet temperature has no declared limit, so the answer gives the power and says nothing
+about which side of it to stay on.
+
+## Solve for the dimension
+
+Any swept parameter can be the one solved for. The gap that keeps the wall within its limit, at
+each power:
+
+```@example questions
+needed = required(study, wall; solve_for=gap, versus=power)
+```
+
+```@example questions
+plot(needed; shade=true)
+```
+
+At the lower powers every gap swept is wide enough, and a triangle at the end of the range
+says that the limit lies beyond it. [Find out why a case has no result](study_holes.md)
+explains these marks.
+
+A solve at one of the powers found above checks it:
+
+```@example questions
+row = first(table(sixty))
+sol = solve_steady(sys, [channel.inlet.ṁ => 0.6, gap => row.gap, power => row.value])
+@assert isapprox(last(sol[channel.T]), 60.0; atol=0.5)
+```
+
+The [Studies reference](../reference/studies.md) lists every question a study answers and every
+part of a figure.

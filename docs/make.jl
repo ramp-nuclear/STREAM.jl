@@ -74,6 +74,7 @@ reference = [
     "Solvers" => "reference/solvers.md",
     "Utilities" => "reference/utilities.md",
     "UQ" => "reference/uq.md",
+    "Studies" => "reference/studies.md",
 ]
 
 # A page listed here that does not exist yet is skipped, so the navigation can be written
@@ -97,6 +98,11 @@ howto = keep([
     "Compute safety margins" => "howto/margins.md",
     "Propagate input uncertainties" => "howto/uncertainty.md",
     "Scan a design parameter" => "howto/design_knobs.md",
+    "Ask your own question of a study" => "howto/study_questions.md",
+    "Judge a study on its uncertainty" => "howto/study_uncertainty.md",
+    "Find out why a case has no result" => "howto/study_holes.md",
+    "Show a temperature over the fuel" => "howto/study_fields.md",
+    "Change how a study's figure looks" => "howto/study_figures.md",
     "Drive an input from a function of time" => "howto/time_inputs.md",
     "Move a profile between meshes" => "howto/rebin.md",
 ])

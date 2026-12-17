@@ -27,3 +27,8 @@ as the [Tutorials](../tutorials/index.md) teach, and shows the shortest route to
 
 - [Compute safety margins](margins.md)
 - [Propagate input uncertainties](uncertainty.md)
+- [Ask your own question of a study](study_questions.md)
+- [Judge a study on its uncertainty](study_uncertainty.md)
+- [Find out why a case has no result](study_holes.md)
+- [Show a temperature over the fuel](study_fields.md)
+- [Change how a study's figure looks](study_figures.md)

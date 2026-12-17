@@ -81,7 +81,7 @@ The package is a stack of submodules, each reaching only downward:
 
 ```
 Substances -> Dimensionless -> {HTC, Friction, LocalLoss, Thresholds}
-           -> Components -> {DecayHeat, Assemblies} -> Solvers -> UQ
+           -> Components -> {DecayHeat, Assemblies} -> Solvers -> UQ -> Studies
 ```
 
 `solve_steady`, `solve_transient` and the operating-point guesses sit at the top level.
@@ -172,9 +172,16 @@ src/
     uncertainty.jl          # Uncertainty, as_absolute, uq, contributions, table, the
                             # measurements stub
     sampling.jl             # monte_carlo
+  studies/
+    sweep.jl                # sweep, its limits, labels and holes
+    answers.jl              # profile, collapse, field and the tables they return
+    required.jl             # required, binding, crossings
+    drawing.jl              # the names the Makie extension gives methods to, documented
 ext/
   STREAMDistributionsExt.jl # a Distribution as a UQ input, loaded with Distributions.jl
   STREAMMeasurementsExt.jl  # UQ.measurements, loaded with Measurements.jl
+  STREAMMakieExt/           # plot(answer) and the layers of a study's figures, loaded with a
+                            # Makie backend: look, plot, lines, surfaces
 ```
 
 **Where new code goes:**

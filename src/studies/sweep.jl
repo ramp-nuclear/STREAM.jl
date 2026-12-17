@@ -1,0 +1,374 @@
+"""
+    Limit
+
+A limit on a quantity: a value, and the side of it that is safe. Made by [`at_least`](@ref)
+and [`at_most`](@ref).
+"""
+struct Limit
+    value::Float64
+    safe::Symbol
+end
+
+"""
+    at_least(value) -> Limit
+    at_most(value) -> Limit
+
+A limit a quantity is safe at or above (`at_least`), or at or below (`at_most`).
+
+# Examples
+```jldoctest
+julia> Studies.at_least(1.3)
+at least 1.3
+
+julia> Studies.at_most(125)
+at most 125
+```
+"""
+at_least(value) = Limit(value, :above)
+
+@doc (@doc at_least)
+at_most(value) = Limit(value, :below)
+
+"""
+    issafe(limit, value) -> Bool
+
+Whether `value` is on the safe side of `limit`, or on it.
+"""
+issafe(l::Limit, value) = l.safe === :above ? value >= l.value : value <= l.value
+
+"""
+    _worst(limit) -> Function
+
+The reducer that picks the value nearest to breaking `limit`.
+"""
+_worst(l::Limit) = l.safe === :above ? minimum : maximum
+
+Base.show(io::IO, l::Limit) =
+    print(io, l.safe === :above ? "at least " : "at most ", _exactly(l.value))
+
+"""
+    Label(text, unit="", scale=1.0)
+
+How a parameter or a quantity prints and is drawn: its text, its unit, and the factor that
+takes a value to that unit, as in `Label("Power per plate", "kW", 1e-3)` for a power in watts.
+"""
+struct Label
+    text::String
+    unit::String
+    scale::Float64
+end
+Label(text, unit="") = Label(text, unit, 1.0)
+
+"""
+    _number(x) -> String
+
+`x` to four significant digits, with no trailing `.0`.
+"""
+_number(x) = _exactly(round(x; sigdigits=4))
+_exactly(x) = replace(string(x), r"\.0$" => "")
+
+"""
+    _in_unit(label, value; given=false) -> String
+
+A value in the unit of its label: to four digits, or for a value the user gave, such as a limit,
+as it was `given`.
+"""
+_in_unit(l::Label, value; given=false) =
+    strip("$(given ? _as_given(value * l.scale) : _number(value * l.scale)) $(l.unit)")
+
+# Ten digits drop only what the scale's own rounding adds, as in 0.0024 * 1e3.
+_as_given(x) = _exactly(round(x; sigdigits=10))
+
+"""
+    _fullname(key) -> String
+
+The name of a parameter or a quantity with its components, such as `cell.ch.T`, or
+`cell.ch.T[1]` for one element of it.
+"""
+_fullname(key::Symbol) = string(key)
+_fullname(key::Function) = string(nameof(key))
+function _fullname(key)
+    whole = replace(string(key), "(t)" => "", "₊" => ".", r"\[\d+:.*$" => "")
+    return replace(whole, r"^\((.*)\)" => s"\1")
+end
+
+"""
+    _column(key) -> Symbol
+
+The column of a table that holds the parameter or quantity `key`: its full name, so that two
+components' parameters of the same name stay apart, with `_` for the dots.
+"""
+_column(key) = Symbol(replace(_fullname(key), "." => "_"))
+
+_same(a, b) = isequal(Symbolics.unwrap(a), Symbolics.unwrap(b))
+
+"""
+    _lookup(pairs, key, default)
+
+The value `pairs` gives `key`, which may be symbolic, or `default`.
+"""
+function _lookup(pairs, key, default)
+    i = findfirst(p -> _same(first(p), key), pairs)
+    return isnothing(i) ? default : last(pairs[i])
+end
+
+_pairs(p::Pair) = Pair[p]
+_pairs(ps) = collect(Pair, ps)
+
+"""
+    Hole
+
+A case of a [`Sweep`](@ref) that gave no result: the `reason`, and the `error` it threw, or
+`nothing`.
+"""
+struct Hole
+    reason::String
+    error::Any
+end
+
+"""
+    Sweep
+
+The steady states of one compiled system over every combination of its parameters' values,
+returned by [`sweep`](@ref). It keeps each case's solution, so a question can ask for anything
+a solution can be indexed by. Printing it lists the parameters, the outputs, the limits and
+the cases with no result.
+"""
+struct Sweep{S,N,C<:AbstractArray{<:Any,N},O<:AbstractArray{<:Any,N}}
+    ssys::S
+    parameters::Vector{Any}
+    levels::Vector{Vector{Float64}}
+    solutions::C
+    outputs::O
+    banded::Bool
+    limits::Vector{Pair}
+    labels::Vector{Pair}
+end
+
+"""
+    sweep(ssys, op, parameter => values...; output=nothing, check=Returns(nothing),
+          uncertainties=(), limits=Pair[], labels=Pair[], solver=nothing, kwargs...) -> Sweep
+
+Solve the steady state of `ssys` at every combination of the given values.
+
+The system is compiled once and only its values change. A case that fails does not stop the
+others: one whose solve throws or does not converge, or that `check` turns down, becomes a
+hole, which [`holes`](@ref) lists with its reason.
+
+```julia
+study = sweep(ssys, Pair[], ssys.fuel.power => 1e4:1e4:8e4, ssys.pump.ṁ0 => [0.2, 0.3];
+              output=sol -> threshold_analysis(sol, ssys.ch; osv=q_OSV_saha_zuber),
+              limits=[ssys.ch.T_wall_left => at_most(125.0)])
+```
+
+# Arguments
+- `ssys`: compiled system from `mtkcompile`
+- `op`: operating point every case starts from, as for [`solve_steady`](@ref
+  STREAM.solve_steady)
+- `parameter => values`: what to sweep. A parameter of `ssys`, such as a component's or a
+  design knob, and the numbers it takes
+- `output`: a function of the solution returning a `NamedTuple` of derived quantities, each a
+  number or an array. The questions name them by their keys
+- `check`: a function of the solution returning `nothing`, or a `String` saying why the case
+  is no result, such as coolant past saturation in a single-phase model
+- `uncertainties`: `input => Uncertainty(...)` pairs, as for [`uq`](@ref STREAM.UQ.uq). With
+  them every output carries a band, at the cost of one derivative per case
+- `limits`: `quantity => at_least(value)` or `quantity => at_most(value)` pairs
+- `labels`: `name => Label(text, unit, scale)` pairs, for parameters and quantities
+- `solver`, `kwargs...`: forwarded to `solve_steady`. `maxiters` bounds a case that does not
+  converge
+
+# Returns
+A [`Sweep`](@ref), to ask with [`profile`](@ref), [`field`](@ref), [`collapse`](@ref) and
+[`required`](@ref).
+
+# Throws
+- `ArgumentError`: for a parameter `ssys` does not have, one with no values or with the name
+  of a column of the answers, or a `t` other than 0 with `uncertainties`
+- a case's own error, when no case gave a result
+"""
+function sweep(
+    ssys,
+    op,
+    axes::Pair...;
+    output=nothing,
+    check=Returns(nothing),
+    uncertainties=(),
+    limits=Pair[],
+    labels=Pair[],
+    solver=nothing,
+    kwargs...,
+)
+    parameters = collect(Any, first.(axes))
+    foreach(a -> _check_axis(ssys, a...), axes)
+    allunique(_column.(parameters)) || throw(ArgumentError("a parameter is swept twice"))
+    isempty(uncertainties) || iszero(get(kwargs, :t, 0.0)) || throw(ArgumentError(
+        "uncertainties are taken at t = 0, so they do not go with t = $(kwargs[:t])"))
+    levels = [sort!(unique(Float64.(last(a)))) for a in axes]
+    cases = map(Iterators.product(levels...)) do values
+        _solve_case(ssys, [op; parameters .=> values]; output, check, uncertainties, solver,
+                    kwargs...)
+    end
+    solutions, outputs = first.(cases), last.(cases)
+    all(s -> s isa Hole, solutions) && foreach(h -> _threw(h) && throw(h.error), solutions)
+    return Sweep(ssys, parameters, levels, solutions, outputs, !isempty(uncertainties),
+                 _pairs(limits), _pairs(labels))
+end
+
+_threw(h::Hole) = !isnothing(h.error)
+
+"""
+    _check_axis(ssys, parameter, values)
+
+Throw an `ArgumentError` when `parameter` cannot be swept over `values`.
+"""
+function _check_axis(ssys, parameter, values)
+    name = _fullname(parameter)
+    is_parameter(ssys, parameter) || throw(ArgumentError("$name is not a parameter"))
+    isempty(values) && throw(ArgumentError("$name has no values to sweep"))
+    _column(parameter) in _COLUMNS &&
+        throw(ArgumentError("$name is the name of a column of the answers: rename it"))
+end
+
+"""
+The columns the answers add to a case's parameters.
+"""
+const _COLUMNS = (
+    :quantity, :value, :nominal, :lower, :upper, :inner_lower, :inner_upper, :bound,
+    :cell, :along, :x, :z, :target, :safe, :crossings, :from, :to, :beyond, :across_hole,
+    :gaps, :reason,
+)
+
+"""
+    _solve_case(ssys, op; output, check, uncertainties, solver, kwargs...) -> (solution, outputs)
+
+One case of a sweep: its solution and what `output` returns, or a [`Hole`](@ref) and `nothing`.
+"""
+function _solve_case(ssys, op; output, check, uncertainties, solver, kwargs...)
+    try
+        sol = solve_steady(ssys, op; solver, kwargs...)
+        successful_retcode(sol) ||
+            return Hole("the solve returned $(sol.retcode)", nothing), nothing
+        reason = check(sol)
+        isnothing(reason) || return Hole(reason, nothing), nothing
+        isnothing(output) && return sol, nothing
+        isempty(uncertainties) && return sol, output(sol)
+        # From the state just solved, so that the band is taken around the same root.
+        problem = SteadyUQ(ssys, [op; unknowns(ssys) .=> sol[unknowns(ssys)]],
+                           collect(Any, first.(uncertainties)); output, solver,
+                           filter(k -> first(k) in (:abstol, :reltol), kwargs)...)
+        return sol, uq(local_sensitivities(problem), uncertainties...)
+    catch err
+        err isa InterruptException && rethrow()
+        return Hole(first(split(sprint(showerror, err), '\n')), err), nothing
+    end
+end
+
+_ishole(s::Sweep, I) = s.solutions[I] isa Hole
+
+"""
+    holes(study) -> Vector{<:NamedTuple}
+
+The cases of a [`Sweep`](@ref) that gave no result: each one's parameter values and the
+`reason`.
+"""
+holes(s::Sweep) =
+    [(; _case(s, I)..., s.solutions[I].reason) for I in CartesianIndices(s.solutions)
+     if _ishole(s, I)]
+
+_case(s::Sweep, I) =
+    NamedTuple(_column(p) => s.levels[d][I[d]] for (d, p) in enumerate(s.parameters))
+
+_label(s::Sweep, key) = _lookup(s.labels, key, Label(_fullname(key)))
+_limit(s::Sweep, key) = _lookup(s.limits, key, nothing)
+
+"""
+    _describe(study, pairs) -> String
+
+Parameters at their values in words, such as `Mass flow = 0.3 kg/s`.
+"""
+_describe(s::Sweep, pairs) =
+    join(("$(_label(s, p).text) = $(_in_unit(_label(s, p), v; given=true))" for (p, v) in pairs),
+         ", ")
+
+"""
+    _dimension(study, parameter) -> Int
+
+Which dimension of the sweep `parameter` is.
+"""
+function _dimension(s::Sweep, parameter)
+    d = findfirst(p -> _same(p, parameter), s.parameters)
+    isnothing(d) && throw(ArgumentError(
+        "$(_fullname(parameter)) is not swept; the sweep has " *
+        join(_fullname.(s.parameters), ", ")))
+    return d
+end
+
+"""
+    _fixed(study, at) -> Dict{Int,Int}
+
+The level each dimension named in `at` is held at.
+"""
+_fixed(s::Sweep, at) = Dict(map(_pairs(at)) do (p, value)
+    d = _dimension(s, p)
+    k = something(findfirst(==(value), s.levels[d]), findfirst(≈(value), s.levels[d]),
+                  Some(nothing))
+    isnothing(k) && throw(ArgumentError(
+        "$(_fullname(p)) = $value was not solved; its values are " *
+        join(_exactly.(s.levels[d]), ", ")))
+    d => k
+end)
+
+"""
+    _cases(study, at) -> (solved, holes)
+
+The indices of the cases `at` selects.
+"""
+function _cases(s::Sweep, at)
+    fixed = _fixed(s, at)
+    chosen = [I for I in CartesianIndices(s.solutions) if all(I[d] == k for (d, k) in fixed)]
+    return filter(I -> !_ishole(s, I), chosen), filter(I -> _ishole(s, I), chosen)
+end
+
+"""
+    _read(study, I, quantity, sigma) -> NamedTuple
+
+A quantity in the solved case `I`: its `nominal` value, the `lower` and `upper` edges of its
+band, and `inner_lower` and `inner_upper`, the edges of the systematic part alone. The band is
+the systematic part plus `sigma` standard deviations, and closes onto the nominal value for a
+quantity with no uncertainty.
+"""
+function _read(s::Sweep, I, q::Symbol, sigma)
+    isnothing(s.outputs[I]) &&
+        throw(ArgumentError("the sweep has no output $q: it was run without output"))
+    haskey(s.outputs[I], q) || throw(ArgumentError(
+        "the sweep has no output $q; it has $(join(keys(s.outputs[I]), ", "))"))
+    out = s.outputs[I][q]
+    s.banded || return _exact(out)
+    return _band(out.nominal, out.sys, sigma .* out.stat)
+end
+_read(s::Sweep, I, q::Function, _) = _exact(q(s.solutions[I]))
+_read(s::Sweep, I, q, _) = _exact(s.solutions[I][q])
+
+_exact(v) = _band(v, zero(v), zero(v))
+_band(v, systematic, random) =
+    (; nominal=v, lower=v .- systematic .- random, upper=v .+ systematic .+ random,
+     inner_lower=v .- systematic, inner_upper=v .+ systematic)
+
+function Base.show(io::IO, ::MIME"text/plain", s::Sweep)
+    missed = holes(s)
+    print(io, "Sweep of $(length(s.solutions)) cases, $(length(missed)) with no result")
+    for (p, values) in zip(s.parameters, s.levels)
+        print(io, "\n  ", _fullname(p), ": ", join(_number.(values), ", "))
+    end
+    solved = findfirst(!isnothing, s.outputs)
+    isnothing(solved) || print(io, "\n  outputs: ", join(keys(s.outputs[solved]), ", "),
+                               s.banded ? ", with uncertainty" : "")
+    isempty(s.limits) ||
+        print(io, "\n  limits: ", join(("$(_fullname(q)) $l" for (q, l) in s.limits), ", "))
+    for h in first(missed, 8)
+        at = [p => h[_column(p)] for p in s.parameters]
+        print(io, "\n  no result at ", _describe(s, at), ": ", h.reason)
+    end
+    length(missed) > 8 && print(io, "\n  and at $(length(missed) - 8) more")
+end
