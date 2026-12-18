@@ -69,6 +69,9 @@ The printed sweep lists a case that did not converge. It does not list the cases
 solver reports success for a state that means nothing. A plot of the worst cell shows those:
 
 ```@example questions
+worst = table(collapse(cold, wall; versus=gap)) # hide
+@assert count(r -> r.gap ≈ 0.0024, worst) == 2 # hide
+@assert all(r -> r.gap ≈ 0.0024 ? 1500 < r.value < 2500 : r.value < 500, worst) # hide
 plot(collapse(cold, wall; versus=gap))
 ```
 

@@ -30,42 +30,42 @@ function plate_loop()
     return mtkcompile(loop)
 end
 
-const PLATE = plate_loop()
-const POWER, FLOW = PLATE.cell.fuel.power, PLATE.pump.ṁ0
-const WALL = PLATE.cell.ch.T_wall_left
-const GAP = only(filter(p -> string(p) == "gap", parameters(PLATE)))
+const LOOP = plate_loop()
+const POWER, FLOW = LOOP.cell.fuel.power, LOOP.pump.ṁ0
+const WALL = LOOP.cell.ch.T_wall_left
+const GAP = only(filter(p -> string(p) == "gap", parameters(LOOP)))
 
 # The steady coolant rise is Q/(ṁ cp), so the rise over the channel is close to linear in the
 # power and gives the answers below a value to be checked against.
-rise(sol) = (; rise=sol[PLATE.cell.ch.T_out] - 40.0, wall=sol[WALL])
+rise(sol) = (; rise=sol[LOOP.cell.ch.T_out] - 40.0, wall=sol[WALL])
 
 # Four powers by two flows, every case solved.
-const STUDY = sweep(PLATE, Pair[], POWER => [1.0e4, 2.0e4, 3.0e4, 4.0e4], FLOW => [0.2, 0.3];
+const STUDY = sweep(LOOP, Pair[], POWER => [1.0e4, 2.0e4, 3.0e4, 4.0e4], FLOW => [0.2, 0.3];
                     output=rise, limits=[:rise => at_most(20.0), :wall => at_most(90.0),
-                                         PLATE.cell.fuel.T => at_most(60.0)],
+                                         LOOP.cell.fuel.T => at_most(60.0)],
                     labels=[POWER => Label("Power", "kW", 1e-3), FLOW => Label("Flow", "kg/s"),
                             :rise => Label("Coolant rise", "K")])
 
 # The case at 30 kW and 0.2 kg/s, solved on its own.
-const ALONE = solve_steady(PLATE, [POWER => 3.0e4, FLOW => 0.2])
+const ALONE = solve_steady(LOOP, [POWER => 3.0e4, FLOW => 0.2])
 
 # The case at 40 kW and 0.1 kg/s is turned down by its check.
-const HOT = sweep(PLATE, Pair[], POWER => [1.0e4, 4.0e4], FLOW => [0.1, 0.3];
-                  check=sol -> sol[PLATE.cell.ch.T_out] > 100 ? "too hot" : nothing)
+const HOT = sweep(LOOP, Pair[], POWER => [1.0e4, 4.0e4], FLOW => [0.1, 0.3];
+                  check=sol -> sol[LOOP.cell.ch.T_out] > 100 ? "too hot" : nothing)
 
 # No case converges in one iteration.
-const STOPPED = sweep(PLATE, Pair[], POWER => [1.0e4, 4.0e4]; maxiters=1)
+const STOPPED = sweep(LOOP, Pair[], POWER => [1.0e4, 4.0e4]; maxiters=1)
 
 # The gap, a design knob, given out of order.
-const GAPS = sweep(PLATE, Pair[], GAP => [0.0028, 0.0020])
+const GAPS = sweep(LOOP, Pair[], GAP => [0.0028, 0.0020])
 
 # The case at 20 kW is left out, between two that are solved.
-const SKIPPED = sweep(PLATE, Pair[], POWER => [1.0e4, 2.0e4, 3.0e4], FLOW => [0.3];
+const SKIPPED = sweep(LOOP, Pair[], POWER => [1.0e4, 2.0e4, 3.0e4], FLOW => [0.3];
                       output=rise, limits=[:rise => at_most(15.0)],
                       check=sol -> sol.ps[POWER] ≈ 2.0e4 ? "left out" : nothing)
 
 # Every output carries the power's 10% systematic uncertainty.
-const BANDED = sweep(PLATE, Pair[], POWER => [1.0e4, 2.0e4, 3.0e4], FLOW => [0.3];
+const BANDED = sweep(LOOP, Pair[], POWER => [1.0e4, 2.0e4, 3.0e4], FLOW => [0.3];
                      output=rise, limits=STUDY.limits,
                      uncertainties=[POWER => Uncertainty(; systematic_relative=0.1)])
 
@@ -110,7 +110,7 @@ end
 end
 
 @testset "a design knob is swept like a parameter" begin
-    v = [r.value for r in table(collapse(GAPS, PLATE.cell.ch.v => maximum; versus=GAP))]
+    v = [r.value for r in table(collapse(GAPS, LOOP.cell.ch.v => maximum; versus=GAP))]
     @test v[1] / v[2] ≈ 0.0028 / 0.0020 rtol = 5e-3
 end
 
@@ -128,13 +128,13 @@ end
 
 @testset "a case whose output throws is a hole with the error's message" begin
     picky(sol) = sol.ps[POWER] > 2.0e4 ? error("no margin") : (; a=1.0)
-    @test only(holes(sweep(PLATE, Pair[], POWER => [1.0e4, 4.0e4]; output=picky))).reason ==
+    @test only(holes(sweep(LOOP, Pair[], POWER => [1.0e4, 4.0e4]; output=picky))).reason ==
           "no margin"
 end
 
 @testset "an error in every case is thrown" begin
     cold(sol) = sol.ps[POWER] < 2.0e4 ? "too cold" : nothing
-    @test_throws "always" sweep(PLATE, Pair[], POWER => [1.0e4, 4.0e4]; check=cold,
+    @test_throws "always" sweep(LOOP, Pair[], POWER => [1.0e4, 4.0e4]; check=cold,
                                 output=_ -> error("always"))
 end
 
@@ -144,17 +144,17 @@ end
     ("a quantity asked for twice", "twice",
      () -> collapse(STUDY, :rise => minimum, :rise => maximum; versus=POWER)),
     ("a parameter with no values", "no values",
-     () -> sweep(PLATE, Pair[], POWER => Float64[])),
+     () -> sweep(LOOP, Pair[], POWER => Float64[])),
     ("an uncertainty at a time other than 0", "t = 0",
-     () -> sweep(PLATE, Pair[], POWER => [1.0e4]; output=rise, t=3.0,
+     () -> sweep(LOOP, Pair[], POWER => [1.0e4]; output=rise, t=3.0,
                  uncertainties=[POWER => Uncertainty(; systematic_relative=0.1)])),
     ("versus a parameter not swept", "not swept",
-     () -> collapse(STUDY, :rise; versus=PLATE.cell.ch.T_in)),
+     () -> collapse(STUDY, :rise; versus=LOOP.cell.ch.T_in)),
     ("a value that was not solved", "its values are",
      () -> profile(STUDY, WALL; at=[FLOW => 0.25])),
     ("an output the sweep has not", "no output", () -> profile(STUDY, :osv)),
     ("sweeping a variable", "is not a parameter",
-     () -> sweep(PLATE, Pair[], PLATE.cell.ch.T_out => [1.0])),
+     () -> sweep(LOOP, Pair[], LOOP.cell.ch.T_out => [1.0])),
 )
     @test_throws message call()
 end
@@ -217,30 +217,30 @@ end
 end
 
 @testset "field gives the solid's value in each cell" begin
-    rows = table(field(STUDY, PLATE.cell.fuel; at=[POWER => 2.0e4, FLOW => 0.3]))
-    @test [r.value for r in rows] == vec(solve_steady(PLATE, [POWER => 2.0e4, FLOW => 0.3])[
-        PLATE.cell.fuel.T])
+    rows = table(field(STUDY, LOOP.cell.fuel; at=[POWER => 2.0e4, FLOW => 0.3]))
+    @test [r.value for r in rows] == vec(solve_steady(LOOP, [POWER => 2.0e4, FLOW => 0.3])[
+        LOOP.cell.fuel.T])
 end
 
 @testset "field places each value at the center of its cell" begin
-    rows = table(field(STUDY, PLATE.cell.fuel; at=[POWER => 2.0e4, FLOW => 0.3]))
+    rows = table(field(STUDY, LOOP.cell.fuel; at=[POWER => 2.0e4, FLOW => 0.3]))
     @test [r.x for r in rows] ≈ repeat([0.25, 0.75] .* 0.00127; inner=4)
     @test [r.z for r in rows] ≈ repeat([0.075, 0.225, 0.375, 0.525], 2)
 end
 
 @testset "field outlines each cell by its corners" begin
-    answer = field(STUDY, PLATE.cell.fuel; at=[POWER => 2.0e4, FLOW => 0.3])
+    answer = field(STUDY, LOOP.cell.fuel; at=[POWER => 2.0e4, FLOW => 0.3])
     @test first(answer.outlines) == [(0.0, 0.0), (0.000635, 0.0), (0.000635, 0.15), (0.0, 0.15)]
 end
 
 @testset "a field of more than one case is an error" begin
-    @test_throws ArgumentError field(STUDY, PLATE.cell.fuel; at=[POWER => 2.0e4])
+    @test_throws ArgumentError field(STUDY, LOOP.cell.fuel; at=[POWER => 2.0e4])
 end
 
 # required, on the plate.
 
 @testset "required finds the value at which the limit is met" begin
-    met = [solve_steady(PLATE, [POWER => r.value, FLOW => r.pump_ṁ0]) for r in RISE_LIMITED]
+    met = [solve_steady(LOOP, [POWER => r.value, FLOW => r.pump_ṁ0]) for r in RISE_LIMITED]
     @test [rise(sol).rise for sol in met] ≈ [20.0, 20.0] rtol = 1e-3
 end
 
