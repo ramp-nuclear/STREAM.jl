@@ -16,6 +16,7 @@ The call is `sweep(sys, op, p => values, r => values; ...)`. Each of these is a 
 | a name and a unit on the axes | `labels=[q => Label("Wall temperature", "°C")]` | [A parameter study](../tutorials/10_parameter_study.md) |
 | a case turned down although it solved | `check=sol -> bad(sol) ? "the reason" : nothing` | [Find out why a case has no result](../howto/study_holes.md) |
 | an uncertainty on every output | `uncertainties=[p => Uncertainty(systematic_relative=0.02)]` | [Judge a study on its uncertainty](../howto/study_uncertainty.md) |
+| one case, with its limits and labels | `sweep(sys, op; limits=..., labels=...)`, with nothing swept | [Show a temperature over the fuel](../howto/study_fields.md) |
 | another solver, or a bound on its work | `solver=DynamicSS(Rodas5P())`, `maxiters=1000` | [Ask your own question of a study](../howto/study_questions.md) |
 
 ## Find the question

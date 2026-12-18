@@ -166,7 +166,7 @@ study = sweep(ssys, Pair[], ssys.fuel.power => 1e4:1e4:8e4, ssys.pump.ṁ0 => [0
 - `op`: operating point every case starts from, as for [`solve_steady`](@ref
   STREAM.solve_steady)
 - `parameter => values`: what to sweep. A parameter of `ssys`, such as a component's or a
-  design knob, and the numbers it takes
+  design knob, and the numbers it takes. With none, the sweep is the one case `op` gives
 - `output`: a function of the solution returning a `NamedTuple` of derived quantities, each a
   number or an array. The questions name them by their keys
 - `check`: a function of the solution returning `nothing`, or a `String` saying why the case
@@ -204,12 +204,13 @@ function sweep(
     allunique(_column.(parameters)) || throw(ArgumentError("a parameter is swept twice"))
     isempty(uncertainties) || iszero(get(kwargs, :t, 0.0)) || throw(ArgumentError(
         "uncertainties are taken at t = 0, so they do not go with t = $(kwargs[:t])"))
-    levels = [sort!(unique(Float64.(last(a)))) for a in axes]
+    levels = Vector{Float64}[sort!(unique(Float64.(last(a)))) for a in axes]
     cases = map(Iterators.product(levels...)) do values
         _solve_case(ssys, [op; parameters .=> values]; output, check, uncertainties, solver,
                     kwargs...)
     end
-    solutions, outputs = first.(cases), last.(cases)
+    # `map` keeps the array of a sweep with nothing swept, which broadcasting would unwrap.
+    solutions, outputs = map(first, cases), map(last, cases)
     all(s -> s isa Hole, solutions) && foreach(h -> _threw(h) && throw(h.error), solutions)
     return Sweep(ssys, parameters, levels, solutions, outputs, !isempty(uncertainties),
                  _pairs(limits), _pairs(labels))
@@ -298,10 +299,10 @@ Which dimension of the sweep `parameter` is.
 """
 function _dimension(s::Sweep, parameter)
     d = findfirst(p -> _same(p, parameter), s.parameters)
-    isnothing(d) && throw(ArgumentError(
-        "$(_fullname(parameter)) is not swept; the sweep has " *
-        join(_fullname.(s.parameters), ", ")))
-    return d
+    isnothing(d) || return d
+    swept = isempty(s.parameters) ? "nothing is swept" :
+            "the sweep has " * join(_fullname.(s.parameters), ", ")
+    throw(ArgumentError("$(_fullname(parameter)) is not swept; $swept"))
 end
 
 """
@@ -357,7 +358,8 @@ _band(v, systematic, random) =
 
 function Base.show(io::IO, ::MIME"text/plain", s::Sweep)
     missed = holes(s)
-    print(io, "Sweep of $(length(s.solutions)) cases, $(length(missed)) with no result")
+    n = length(s.solutions)
+    print(io, "Sweep of $n case$(n == 1 ? "" : "s"), $(length(missed)) with no result")
     for (p, values) in zip(s.parameters, s.levels)
         print(io, "\n  ", _fullname(p), ": ", join(_number.(values), ", "))
     end

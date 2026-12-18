@@ -49,6 +49,10 @@ const STUDY = sweep(LOOP, Pair[], POWER => [1.0e4, 2.0e4, 3.0e4, 4.0e4], FLOW =>
 # The case at 30 kW and 0.2 kg/s, solved on its own.
 const ALONE = solve_steady(LOOP, [POWER => 3.0e4, FLOW => 0.2])
 
+# The same case as a sweep with nothing swept.
+const ONE = sweep(LOOP, [POWER => 3.0e4, FLOW => 0.2]; output=rise, limits=STUDY.limits,
+                  labels=STUDY.labels)
+
 # The case at 40 kW and 0.1 kg/s is turned down by its check.
 const HOT = sweep(LOOP, Pair[], POWER => [1.0e4, 4.0e4], FLOW => [0.1, 0.3];
                   check=sol -> sol[LOOP.cell.ch.T_out] > 100 ? "too hot" : nothing)
@@ -109,6 +113,15 @@ end
     @test GAPS.levels == [[0.0020, 0.0028]]
 end
 
+@testset "a sweep with nothing swept is the one case its operating point gives" begin
+    @test length(ONE.solutions) == 1
+    @test [r.value for r in table(profile(ONE, WALL))] ≈ ALONE[WALL] rtol = 1e-8
+end
+
+@testset "a sweep with nothing swept prints as one case" begin
+    @test startswith(sprint(show, MIME"text/plain"(), ONE), "Sweep of 1 case, 0 with no result")
+end
+
 @testset "a design knob is swept like a parameter" begin
     v = [r.value for r in table(collapse(GAPS, LOOP.cell.ch.v => maximum; versus=GAP))]
     @test v[1] / v[2] ≈ 0.0028 / 0.0020 rtol = 5e-3
@@ -150,6 +163,8 @@ end
                  uncertainties=[POWER => Uncertainty(; systematic_relative=0.1)])),
     ("versus a parameter not swept", "not swept",
      () -> collapse(STUDY, :rise; versus=LOOP.cell.ch.T_in)),
+    ("versus a parameter of a sweep with nothing swept", "nothing is swept",
+     () -> collapse(ONE, :rise; versus=POWER)),
     ("a value that was not solved", "its values are",
      () -> profile(STUDY, WALL; at=[FLOW => 0.25])),
     ("an output the sweep has not", "no output", () -> profile(STUDY, :osv)),
