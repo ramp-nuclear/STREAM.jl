@@ -28,7 +28,7 @@ against two, and the solid's own cells for a [`Field`](@ref STREAM.Studies.Field
 | `crossing` | no | where each curve meets its limit, [`crossings!`](@ref STREAM.Studies.crossings!) |
 | `unmet` | yes | limits not met in the solved range, [`unmet!`](@ref STREAM.Studies.unmet!) |
 | `holes` | yes | the part of a map with no result, [`holes!`](@ref STREAM.Studies.holes!) |
-| `colorbar`, `legend` | yes | the keys. The legend's `position` is `:right`, or `:lt`, `:lb`, `:rt` or `:rb` inside the axis |
+| `colorbar`, `legend` | yes | the keys. The legend's `position` is `:right`, `:bottom`, or `:lt`, `:lb`, `:rt` or `:rb` inside the axis |
 
 `lines`, `contour`, `cells`, `colorbar` and `legend` pass their keywords on to Makie.
 
@@ -360,7 +360,8 @@ _bound(a::Union{Collapsed,Required}) =
 """
     _keys!(fig, drawn, colorbar, legend)
 
-Add the color bar and the legend of the panels `drawn` to a figure.
+Add the color bar and the legend of the panels `drawn` to a figure. A map or a field has its
+color bar at the right and its legend under the axes.
 """
 function _keys!(fig, drawn, colorbar, legend)
     n = length(drawn)
@@ -372,11 +373,15 @@ function _keys!(fig, drawn, colorbar, legend)
     end
     isnothing(legend) && return
     (; position) = legend
-    haskey(INSIDE, position) || position === :right || throw(ArgumentError(
-        "a legend's position is :right, or inside the axis :lt, :lb, :rt or :rb, not :$position"))
+    haskey(INSIDE, position) || position in (:right, :bottom) || throw(ArgumentError(
+        "a legend's position is :right, :bottom, or inside the axis :lt, :lb, :rt or :rb, " *
+        "not :$position"))
     blocks, rest = legend_blocks(drawn...), Base.structdiff(legend, (; position))
-    if below
-        legend!(fig[2, 1:n], blocks; orientation=:horizontal, tellheight=true, rest...)
+    if below || position === :bottom
+        # Each block a column, so that the legend is no wider than its blocks side by side.
+        nbanks = maximum(b -> length(b.texts), blocks; init=1)
+        legend!(fig[2, 1:n], blocks; orientation=:horizontal, nbanks, tellheight=true,
+                rest...)
     elseif position === :right
         legend!(fig[1, n + 1], blocks; rest...)
     else

@@ -218,8 +218,8 @@ else
     end
     width_height(scene) = Tuple(Makie.widths(scene.viewport[]))
     shape(ax) = /(width_height(ax.scene)...)
-    with_and_without_legend(; kwargs...) =
-        [laid_out(Makie.plot(BY_POWER; legend, kwargs...)) for legend in (true, false)]
+    with_and_without_legend(; legend=true) =
+        [laid_out(Makie.plot(BY_POWER; legend=given)) for given in (legend, false)]
 
     @testset "a legend at the right leaves the axes their size" begin
         with, without = with_and_without_legend()
@@ -229,6 +229,16 @@ else
     @testset "a legend at the right widens the figure" begin
         with, without = with_and_without_legend()
         @test first(width_height(with.scene)) > first(width_height(without.scene))
+    end
+
+    @testset "a legend at the bottom leaves the figure its width" begin
+        with, without = with_and_without_legend(; legend=(; position=:bottom))
+        @test first(width_height(with.scene)) == first(width_height(without.scene))
+    end
+
+    @testset "a legend at the bottom lengthens the figure" begin
+        with, without = with_and_without_legend(; legend=(; position=:bottom))
+        @test last(width_height(with.scene)) > last(width_height(without.scene))
     end
 
     @testset "a figure given a size keeps it" begin

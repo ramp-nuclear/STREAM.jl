@@ -59,10 +59,12 @@ plot(osv; axis=(; title="Margin to significant void", yscale=log10, yticks=[1, 2
 
 The axes have the size the look gives them, 480 by 300, and the figure grows to fit them and
 the legend. A `size` in `figure` fixes the figure instead, and the axes keep their shape, as
-large as the legend leaves room for. Its `fontsize` sets the size of all the text:
+large as the legend leaves room for. Its `fontsize` sets the size of all the text. The legend
+at the right takes width from the axes, so a narrow figure puts it under them, with
+`legend=(; position=:bottom)`. This one is 85 mm wide, for a journal column, in 8 pt text:
 
 ```@example figures
-plot(osv; figure=(; size=(600, 300), fontsize=11))
+plot(osv; figure=(; size=(241, 250), fontsize=8), legend=(; position=:bottom))
 ```
 
 A name or a unit that is wrong on every figure is better fixed in the `labels` of the sweep.
