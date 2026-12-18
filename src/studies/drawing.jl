@@ -62,9 +62,10 @@ Mark the unsafe side of the declared limits, with a tint of strength `alpha` and
 `hatch` is `false`, lines `spacing` apart.
 
 On a [`Required`](@ref) what is left clear is known to be safe: every quantity was solved there
-and is within its limit. So where a quantity gave no result, or passes its limit more than once,
-all the values are shaded, and so are those past the range that was solved. The legend then says
-"or not known".
+and is within its limit. Everything else is shaded: the values of `solve_for` past the range
+that was solved, the values of `versus` past those swept, and, where a quantity gave no result
+or passes its limit more than once, every value. The legend says "unsafe or not known", or
+"unsafe" alone when a quantity is safe nowhere at every value of `versus`.
 
 # Throws
 - `ArgumentError`: when nothing drawn has a limit. Also for a `Required` at one value of its

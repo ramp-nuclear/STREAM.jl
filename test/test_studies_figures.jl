@@ -357,11 +357,31 @@ else
         @test above.low == [30.0, 20.0]
     end
 
-    @testset "a safe side reaching the end of the sweep at every value is clear past it" begin
-        below = region(row(0.2, 3.0e4, :below), row(0.3, 2.0e4, :below))
-        @test below.low == [-Inf, -Inf]
-        above = region(row(0.2, 3.0e4, :above), row(0.3, 1.5e4, :above))
-        @test above.high == [Inf, Inf]
+    @testset "a clear region safe $side ends at the end of the sweep" for (side, edge, at) in (
+        (:below, :low, 10.0), (:above, :high, 40.0))
+        clear = region(row(0.2, 3.0e4, side), row(0.3, 2.0e4, side))
+        @test clear[edge] == [at, at]
+    end
+
+    @testset "the values of solve_for below the swept range are shaded" begin
+        ax = new_axis(; limits=(nothing, (0, 50)))
+        drawn = Makie.plot!(ax, required_of(row(0.2, 3.0e4, :below), row(0.3, 2.0e4, :below)))
+        bands = filter(p -> p isa Makie.Band, added!(shade!, ax, drawn))
+        below = only(filter(b -> all(p -> last(p) == 0, b[1][]), bands))
+        @test last.(below[2][]) ≈ [10, 10]
+    end
+
+    @testset "the values of versus past those swept are shaded" begin
+        ax = new_axis(; limits=((0, 1), nothing))
+        drawn = Makie.plot!(ax, required_of(row(0.2, 3.0e4, :below), row(0.3, 2.0e4, :below)))
+        boxes = [p[1][] for p in added!(shade!, ax, drawn) if p isa Makie.Poly]
+        @test reduce(vcat, [[minimum(b)[1], maximum(b)[1]] for b in boxes]) ≈ [0, 0.2, 0.3, 1]
+    end
+
+    @testset "the legend of a required answer's shading says it is unsafe or not known" begin
+        drawn = draw(required_of(row(0.2, 3.0e4, :below), row(0.3, 2.0e4, :below)))
+        shade!(new_axis(), drawn)
+        @test only(legend_texts(drawn)) == "unsafe\nor not known"
     end
 
     @testset "nothing is clear where a quantity is safe nowhere" begin
@@ -370,10 +390,14 @@ else
         @test isnan(last(nowhere.low)) && isnan(last(nowhere.high))
     end
 
-    @testset "what is shaded is known to be unsafe when every edge is a limit" begin
-        known = region(row(0.2, 3.0e4, :below), wall(0.2, 2.0e4, :below),
-                       row(0.3, 3.0e4, :below), wall(0.3, NaN, :nowhere))
-        @test known.known
+    @testset "what is shaded is not known to be unsafe past the end of the sweep" begin
+        ends = region(row(0.2, 3.0e4, :below), wall(0.2, 2.0e4, :below),
+                      row(0.3, 3.0e4, :below), wall(0.3, NaN, :nowhere))
+        @test !ends.known
+    end
+
+    @testset "what is shaded is known to be unsafe where every quantity is safe nowhere" begin
+        @test region(row(0.2, NaN, :nowhere), wall(0.3, NaN, :nowhere)).known
     end
 
     # A second value of versus, which shading needs, and which is clear below 20 kW.
@@ -403,10 +427,6 @@ else
         @test !short.known
     end
 
-    @testset "past a limit that is met, the range of the others does not matter" begin
-        @test at(row(0.2, 2.0e4, :below), wall(0.2, NaN, :everywhere; to=3.0e4)).known
-    end
-
     @testset "the lowest values with no result are not clear" begin
         late = at(row(0.2, 3.5e4, :below; from=3.0e4))
         @test late.low == [30.0, 10.0]
@@ -420,8 +440,9 @@ else
         ax = new_axis(; limits=(nothing, (25, 35)))
         answer = required_of(row(0.2, 1.2e4, :below), row(0.3, 3.8e4, :below))
         drawn = Makie.plot!(ax, answer)
-        band = only(filter(p -> p isa Makie.Band, added!(shade!, ax, drawn)))
-        @test last.(band[1][]) ≈ [12, 38]
+        bands = filter(p -> p isa Makie.Band, added!(shade!, ax, drawn))
+        above = only(filter(b -> all(p -> last(p) == 35, b[2][]), bands))
+        @test last.(above[1][]) ≈ [12, 38]
     end
 
     @testset "a strip beside a value with nothing safe is shaded whole" begin
@@ -429,7 +450,8 @@ else
         answer = required_of(row(0.2, NaN, :nowhere), row(0.3, 3.8e4, :below))
         drawn = Makie.plot!(ax, answer)
         shading = added!(shade!, ax, drawn)
-        @test Makie.widths(only(filter(p -> p isa Makie.Poly, shading))[1][])[1] ≈ 0.1
+        boxes = [p[1][] for p in shading if p isa Makie.Poly]
+        @test Makie.widths(only(filter(b -> minimum(b)[1] ≈ 0.2, boxes)))[1] ≈ 0.1
         @test !any(p -> p isa Makie.Band, shading)
     end
 

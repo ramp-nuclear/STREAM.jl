@@ -385,16 +385,20 @@ end
 # Everything but the region `_clear_region` finds, which is known to be safe. Between two
 # neighbouring values of `versus` where both have such a region, the edge of the shading runs
 # straight from one to the other. Next to a value with none, the strip between them is shaded
-# from the bottom of the axis to the top.
+# from the bottom of the axis to the top, and so is the axis past the first and the last value.
 function Studies.shade!(ax, d::DrawnLines{<:Required}; given...)
     color = _hatch(_layer(:shade, values(given)))
     (; x, low, high, known) = _clear_region(d)
-    (; bottom, top) = _edges(ax)
+    (; left, right, bottom, top) = _edges(ax)
     clear = .!isnan.(low)
-    for k in eachindex(x)[1:(end - 1)]
-        clear[k] && clear[k + 1] && continue
-        box = lift((b, t) -> Rect2f(x[k], b, x[k + 1] - x[k], t - b), bottom, top)
+    function across(from, to)
+        box = lift((f, t, b, h) -> Rect2f(f, b, max(t - f, 0), h - b), from, to, bottom, top)
         _behind!(poly!(ax, box; color, FOLLOWS...), 10)
+    end
+    across(left, Observable(first(x)))
+    across(Observable(last(x)), right)
+    for k in eachindex(x)[1:(end - 1)]
+        clear[k] && clear[k + 1] || across(Observable(x[k]), Observable(x[k + 1]))
     end
     for run in filter(r -> length(r) > 1, _runs(clear))
         level(y) = fill(y, length(run))
@@ -419,9 +423,8 @@ _shade_text(d) = all(r -> r.target == _drawn_limit(d.answer, r.quantity).value, 
     _clear_region(drawn) -> (; x, low, high, known)
 
 The values of a `Required`'s `solve_for` known to be safe at each value `x` of `versus`, from
-`low` to `high` in the units of the axes, as [`_clear_at`](@ref) finds them. Where the safe
-side of every value reaches the end of the sweep, `low` is `-Inf` or `high` is `Inf` there.
-`known` is whether everything outside the region is known to be unsafe.
+`low` to `high` in the units of the axes, as [`_clear_at`](@ref) finds them. `known` is whether
+everything outside the region is known to be unsafe.
 
 # Throws
 - `ArgumentError`: when a quantity has no limit, the lines differ by more than the quantity, the
@@ -440,40 +443,31 @@ function _clear_region(d::DrawnLines{<:Required})
     xs = sort(unique(getproperty.(rows, column)))
     length(xs) > 1 ||
         throw(ArgumentError("shading a required figure takes at least two values of versus"))
-    lowest, highest = extrema(answer.study.levels[_dimension(answer.study, answer.solve_for)])
-    regions = [_clear_at(filter(r -> r[column] == x, rows), lowest, highest) for x in xs]
+    regions = [_clear_at(filter(r -> r[column] == x, rows)) for x in xs]
     low, high = getproperty.(regions, :low), getproperty.(regions, :high)
-    :below in sides && all(l -> isnan(l) || l == lowest, low) && replace!(low, lowest => -Inf)
-    :above in sides && all(h -> isnan(h) || h == highest, high) &&
-        replace!(high, highest => Inf)
-    known = all(r -> r.known, regions)
-    return (; x=xs .* d.x.scale, low=low .* d.y.scale, high=high .* d.y.scale, known)
+    return (; x=xs .* d.x.scale, low=low .* d.y.scale, high=high .* d.y.scale,
+            known=all(r -> r.known, regions))
 end
 
 """
-    _clear_at(rows, lowest, highest) -> (; low, high, known)
+    _clear_at(rows) -> (; low, high, known)
 
 The values of `solve_for` known to be safe at one value of `versus`, given the rows of every
-quantity there and the ends of the sweep, `lowest` and `highest`. A quantity is safe from the
-start of its solved range, or from its `value` when safe above it, to the end of that range, or
-to its `value` when safe below it. The region is where all of them are, and `NaN` to `NaN` when
-there is none, or when a quantity is safe nowhere, `:mixed` or `:unsolved`. `known` is whether
-what lies outside it is known to be unsafe: a limit is met at one end and the other is the end
-of the sweep, or a quantity is safe nowhere.
+quantity there. A quantity is safe from the start of its solved range, or from its `value` when
+safe above it, to the end of that range, or to its `value` when safe below it. The region is
+where all of them are, and `NaN` to `NaN` when there is none, or when a quantity is safe
+nowhere, `:mixed` or `:unsolved`. `known` is whether what lies outside it is known to be
+unsafe, which is so only when a quantity is safe nowhere: one end of a region is the end of a
+solved range, past which nothing is known.
 """
-function _clear_at(rows, lowest, highest)
+function _clear_at(rows)
     safe_from(r) = r.safe === :above ? max(r.value, r.from) : r.from
     safe_to(r) = r.safe === :below ? min(r.value, r.to) : r.to
     unsafe(r) = r.safe === :nowhere
     any(r -> unsafe(r) || r.safe in (:mixed, :unsolved), rows) &&
         return (; low=NaN, high=NaN, known=any(unsafe, rows))
     low, high = maximum(safe_from, rows), minimum(safe_to, rows)
-    low <= high || return (; low=NaN, high=NaN, known=false)
-    known = any(rows) do r
-        r.safe === :below && r.value == high && low == lowest ||
-            r.safe === :above && r.value == low && high == highest
-    end
-    return (; low, high, known)
+    return low <= high ? (; low, high, known=false) : (; low=NaN, high=NaN, known=false)
 end
 
 # A dashed line down to the x axis from each place a curve meets its limit, a marker there,
