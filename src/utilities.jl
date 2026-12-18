@@ -290,11 +290,12 @@ function cell_centers(channel)
 end
 
 function cell_centers(sol, channel)
-    z = _cell_boundaries(channel)
-    # Boundaries fixed by numbers unwrap to them, even when a knob elsewhere in the duct made
-    # them symbolic.
-    fixed = Symbolics.value.(z)
-    return _midpoints(all(x -> x isa Real, fixed) ? fixed : sol.ps[z])
+    z = map(_cell_boundaries(channel)) do boundary
+        # A number is read as it is, also one a knob elsewhere in the duct wrapped as symbolic.
+        value = Symbolics.value(boundary)
+        return value isa Real ? value : sol.ps[boundary]
+    end
+    return _midpoints(z)
 end
 
 """

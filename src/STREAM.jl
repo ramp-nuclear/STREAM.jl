@@ -436,7 +436,7 @@ None of these validate or normalize their inputs; negatives, zeros and NaNs pass
 module Utilities
 using ModelingToolkit: Symbolics
 using Statistics: quantile
-using ..Components: _cell_boundaries
+using ..Components: _cell_boundaries   # the cells a channel recorded, private to Components
 include("utilities.jl")
 export rebin_extensive, rebin_intensive, cosine_shape, x_boundaries, cell_centers
 export local_power_shift
