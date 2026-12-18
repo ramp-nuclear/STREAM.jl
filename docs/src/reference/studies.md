@@ -45,14 +45,14 @@ limit declared in it. A quantity with no limit takes a reducer, as in `q => maxi
 | a quantity against time, for a transient | `collapse(sol, q => maximum; versus=:time)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
 | the highest value each cell reaches in a transient | `profile(sol, q; over=:time => maximum)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
 | when a transient reaches a value | `required(sol, q => maximum; solve_for=:time, equals=95.0)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
-| the worst value over a parameter, in place of one line for each | `collapse(study, q; versus=p, over=r => maximum)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
+| the worst value over a parameter, in place of one line for each | `collapse(study, q; versus=p, over=r => maximum)` | [Ask your own question of a study](../howto/study_questions.md) |
 | a margin with its uncertainty, or its conservative edge | `uncertainties` in the sweep, then `bound=:conservative` | [Judge a study on its uncertainty](../howto/study_uncertainty.md) |
 | the cases with no result, and why | `holes(study)` | [Find out why a case has no result](../howto/study_holes.md) |
 | the numbers behind any answer | `DataFrame(table(answer))` | [A parameter study](../tutorials/10_parameter_study.md) |
 
 `at=[s => value]` picks cases by a third parameter `s`, and `at=[s => [value, other]]` several.
 Left free, `s` gives a line for each of its values. `over=s => maximum` takes the answer over them
-instead. A map needs `s` fixed, taken over or put on `col`, and a field needs every parameter fixed
+instead, or over those `at` picks. A map needs `s` fixed, taken over or put on `col`, and a field needs every parameter fixed
 or taken over.
 `sigma` sets the width of the uncertainty band.
 

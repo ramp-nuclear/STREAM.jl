@@ -66,8 +66,10 @@ t_trip = machine.t_state
 
 ## Show a quantity against time
 
-Each saved time is a case, so `collapse` with `versus=:time` gives a line. At the time of an
-event the solution holds two values, and the case is the one after it:
+Each saved state is a case, so `collapse` with `versus=:time` gives a line. An event saves two
+states, the one just before it and the one after it. Both are on the line, so a jump is drawn as a
+vertical step and the highest value over the run counts the one just before it. `at` the event's
+time is the state after it:
 
 ```@example transients
 plot(collapse(sol, wall => maximum, channel.T => last; versus=:time))
@@ -75,9 +77,6 @@ plot(collapse(sol, wall => maximum, channel.T => last; versus=:time))
 
 A solution carries no limits and no labels, so each line is named by its variable and a quantity
 needs a reducer.
-
-What depends on the machine, such as the reactivity of the rods, is read off the machine as it
-is when you ask. Ask before it is reset or runs again.
 
 ## Show a profile at some of the times
 
@@ -102,8 +101,11 @@ plot(field(sol, sys.cell.fuel; at=:time => 1.0))
 plot(profile(sol, wall; over=:time => maximum))
 ```
 
-`field` takes it too. The same keyword works on any parameter of a sweep: `over=flow => maximum`
-on a sweep of the flow gives the highest value over the flows solved.
+`field` takes it too. In `collapse` and `required`, `over` is applied first, to each cell; the
+quantity's own reducer then acts on the result. `at` chooses the times it is taken over, so
+`at=:time => 0.0:0.05:1.0, over=:time => maximum` is the highest value in the first second.
+[Ask your own question of a study](study_questions.md) takes a sweep over one of its parameters
+the same way.
 
 A reduction sees the saved times and nothing between them. The same run saved once a second,
 and at the trip, misses the peak by almost 6 K:
@@ -129,16 +131,15 @@ Save often enough that a finer grid no longer changes the answer:
 hot = required(sol, wall => maximum; solve_for=:time, equals=95.0)
 ```
 
-It prints the first time the wall passes 95 °C, and every time it meets it: here on the way up
-and on the way down. The table has them as `value` and `crossings`.
+It prints the first time the wall passes 95 °C, then every crossing: one as it heats and one as
+it cools. The table has them as `value` and `crossings`.
 
 ## Read a run that stopped early
 
 A run can stop before its last time, when a state in `abort_states` is entered or when the
-solver fails. The times it saved are cases as before, and the end of its time span is a case
-with no result. An answer over the whole time then has no result either, since the maximum over
-part of a run is not the maximum over the run, and it prints why. Here the run stops when the
-last cell of the wall has cooled to 60 °C:
+solver fails. The end of the time span is then a case with no result, so an answer over the whole
+time has none either, and prints why. Here the run stops when the last cell of the wall has cooled
+to 60 °C:
 
 ```@example transients
 push!(machine, (:SCRAM => :COLD, wall[n] < 60.0, "cooled down"))
