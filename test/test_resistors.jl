@@ -152,17 +152,17 @@ end
     @test dp_expected > 0.0   # forward flow drops pressure
 end
 
-@testset "a compiled LocalPressureDrop carries its areas" begin
+@testset "a compiled LocalPressureDrop carries its flow areas" begin
     @named pump = Pump(3.0e4)
     @named hx = HeatExchanger(40.0)
     @named entry = LocalPressureDrop(; A1=2.0e-4, A2=1.0e-4)
     @mtkcompile ssys = assembly([inseries(pump, hx, entry, pump), pump.inlet.p ~ 1.0e5],
                                 pump, hx, entry)
-    @test areas(ssys.entry) == (A1=2.0e-4, A2=1.0e-4)
+    @test flow_areas(ssys.entry) == (A1=2.0e-4, A2=1.0e-4)
 end
 
-@testset "only a LocalPressureDrop carries areas" begin
-    @test_throws ArgumentError areas(Resistor(1.0; name=:r))
+@testset "only a LocalPressureDrop carries flow areas" begin
+    @test_throws ArgumentError flow_areas(Resistor(1.0; name=:r))
 end
 
 @testset "ResistorFromKnownPoint reproduces its known point" begin

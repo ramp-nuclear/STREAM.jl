@@ -50,6 +50,13 @@ end
     @test isnothing(built_by(assembly(Equation[], Pump(1.0; name=:pump); name=:loop)))
 end
 
+@testset "a system whose constructor is not a global records none" begin
+    @component function _local_part(; name)
+        return System(Equation[], t, [], []; name)
+    end
+    @test isnothing(built_by(_local_part(; name=:part)))
+end
+
 # port helper
 @testset "port helper — indexed thermal port access on uncompiled CAC" begin
     cac, _ = _mtr_pair()
