@@ -3,7 +3,8 @@
 A study goes from a compiled model to a figure in three steps: [`sweep`](@ref STREAM.Studies.sweep)
 solves the model over the values you give, a question turns the solutions into an answer, and
 `plot(answer)` draws it. The tables below start from what you want to see. A sweep solves steady
-states only. For a transient, use [`solve_transient`](@ref).
+states only. One transient from [`solve_transient`](@ref) answers the same questions, with `:time`
+as its parameter.
 
 ## Set up the sweep
 
@@ -41,12 +42,18 @@ limit declared in it. A quantity with no limit takes a reducer, as in `q => maxi
 | where a quantity reaches a value that is not a limit | `required(study, q => last; solve_for=p, versus=r, equals=60.0)` | [Ask your own question of a study](../howto/study_questions.md) |
 | a temperature over the fuel | `field(study, sys.cell.fuel; at=[p => 6.0e4, r => 0.3])` | [Show a temperature over the fuel](../howto/study_fields.md) |
 | the same of one solution, with no study | `field(sol, sys.cell.fuel)`, `profile(sol, channel.T)` | [Show a temperature over the fuel](../howto/study_fields.md) |
+| a quantity against time, for a transient | `collapse(sol, q => maximum; versus=:time)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
+| the highest value each cell reaches in a transient | `profile(sol, q; over=:time => maximum)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
+| when a transient reaches a value | `required(sol, q => maximum; solve_for=:time, equals=95.0)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
+| the worst value over a parameter, in place of one line for each | `collapse(study, q; versus=p, over=r => maximum)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
 | a margin with its uncertainty, or its conservative edge | `uncertainties` in the sweep, then `bound=:conservative` | [Judge a study on its uncertainty](../howto/study_uncertainty.md) |
 | the cases with no result, and why | `holes(study)` | [Find out why a case has no result](../howto/study_holes.md) |
 | the numbers behind any answer | `DataFrame(table(answer))` | [A parameter study](../tutorials/10_parameter_study.md) |
 
-`at=[s => value]` picks cases by a third parameter `s`. Left free, `s` gives a line for each of
-its values. A map needs it fixed or put on `col`, and a field needs every parameter fixed.
+`at=[s => value]` picks cases by a third parameter `s`, and `at=[s => [value, other]]` several.
+Left free, `s` gives a line for each of its values. `over=s => maximum` takes the answer over them
+instead. A map needs `s` fixed, taken over or put on `col`, and a field needs every parameter fixed
+or taken over.
 `sigma` sets the width of the uncertainty band.
 
 ## Get the figure you want

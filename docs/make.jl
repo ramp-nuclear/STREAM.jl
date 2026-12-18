@@ -114,6 +114,7 @@ howto = keep([
         "Judge a study on its uncertainty" => "howto/study_uncertainty.md",
         "Find out why a case has no result" => "howto/study_holes.md",
         "Show a temperature over the fuel" => "howto/study_fields.md",
+        "Ask a transient the questions of a study" => "howto/study_transients.md",
         "Change how a study's figure looks" => "howto/study_figures.md",
     ],
 ])

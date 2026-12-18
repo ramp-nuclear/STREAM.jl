@@ -34,4 +34,5 @@ as the [Tutorials](../tutorials/index.md) teach, and shows the shortest route to
 - [Judge a study on its uncertainty](study_uncertainty.md)
 - [Find out why a case has no result](study_holes.md)
 - [Show a temperature over the fuel](study_fields.md)
+- [Ask a transient the questions of a study](study_transients.md)
 - [Change how a study's figure looks](study_figures.md)
