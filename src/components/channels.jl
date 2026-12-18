@@ -13,7 +13,8 @@ Every channel reports these, read as `sol[ssys.ch.T]`. Per cell:
 - `dp`: pressure drop over the cell [Pa], the sum of the three below
 - `dp_friction`: wall friction
 - `dp_gravity`: the weight of the coolant
-- `dp_inertia`: what accelerates the coolant, zero at a steady state
+- `dp_inertia`: what accelerates the cell's coolant, `(dz/A)·dṁ/dt` over the cell's length
+  `dz`, zero at a steady state
 
 For the whole channel:
 - `T_in`, `T_out`: temperature of the coolant entering and leaving [°C], whichever way it
@@ -91,6 +92,14 @@ reaches each face, and splices what this returns into its own lists.
 # Returns
 `(; eqs, obs)`, the equations and observables.
 
+# Momentum
+
+The channel has one flow and one flow area, so each cell's inertia follows from its own length
+`dz`, and the cells' lengths add up to `L`:
+
+    dp_inertia[i] ~ (dz / A) D(ṁ)
+    (L / A) D(ṁ) ~ inlet.p - outlet.p - Σ_i (dp_friction[i] + dp_gravity[i])
+
 # Energy balance per cell
 
     cp_face = (cₚ(liquid, T_up) + cₚ(liquid, T[i])) / 2
@@ -137,8 +146,6 @@ function _channel_core(;
     T_up = ifelse.(ṁ >= 0, [T_inlet_fwd; T[1:(end - 1)]], [T[2:end]; T_inlet_rev])
     cp_face = (cₚ.(liquid, T_up) .+ cp_c) ./ 2
     f_c = darcy.(T_wall_c, T, ṁ, liquid, geometry)
-    # What the ends leave over once friction and weight are paid accelerates the flow.
-    dP_inertia = (inlet.p - outlet.p) - sum(dp_friction .+ dp_gravity)
     T_sat_c = Tsat.(liquid, P_c)
 
     eqs = _flat(
@@ -146,10 +153,10 @@ function _channel_core(;
         D.(T) .~ (abs(ṁ) .* cp_face .* (T_up .- T) .+ q_c) ./ (ρ_c .* cp_c .* A .* dz),
         dp_friction .~ darcy_weisbach_dp.(ṁ, ρ_c, f_c, dz, Dh, A),
         dp_gravity .~ ρ_c .* g .* dz,
-        dp_inertia .~ dP_inertia / n,
+        dp_inertia .~ (dz / A) * D(ṁ),
         dp .~ dp_friction .+ dp_gravity .+ dp_inertia,
         ṁ + outlet.ṁ ~ 0,
-        (L / A) * D(ṁ) ~ dP_inertia,
+        (L / A) * D(ṁ) ~ (inlet.p - outlet.p) - sum(dp_friction .+ dp_gravity),
         outlet.T ~ T[n],
         inlet.T ~ T[1],
         # An equation, not an observable: it reads instream, which ModelingToolkit only

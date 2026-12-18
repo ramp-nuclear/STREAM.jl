@@ -102,8 +102,9 @@ and that difference is what drives natural circulation.
 
 The left side is the inertia of the coolant in the channel. It is small for one channel, but
 it makes the flow a differential variable, so a channel's flow responds to a pressure change
-over a time ``L/A`` times the flow resistance, rather than instantly. Each cell takes its
-share of it by length, ``(\Delta z/A)\,d\dot m/dt``.
+over a time ``L/A`` times the flow resistance, rather than instantly. The channel has one mass
+flow and one flow area, so the inertia of a cell of length ``\Delta z`` is
+``(\Delta z/A)\,d\dot m/dt``, and the cells' inertias add up to the channel's.
 
 A solution holds the three terms apart for each cell, as `dp_friction`, `dp_gravity` and
 `dp_inertia`. Their sum is `dp`, which is ``\Delta p_i`` plus the cell's inertia. Over the
