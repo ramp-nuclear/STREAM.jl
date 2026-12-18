@@ -214,21 +214,25 @@ end
      () -> required(SCRAM, FACE => maximum; solve_for=:time)),
     ("a time of a transient that was not saved", "its values are",
      () -> profile(SCRAM, FACE; at=:time => 0.1)),
-    ("versus a parameter the answer is taken over", "after max over Flow",
+    ("at no value of a parameter", "at names no value of cell.fuel.power",
+     () -> profile(STUDY, :wall; at=POWER => Float64[])),
+    ("at one parameter given twice", "at names a parameter twice",
+     () -> profile(STUDY, :wall; at=[POWER => 1.0e4, POWER => 2.0e4])),
+    ("over one parameter given twice", "over names a parameter twice",
+     () -> profile(STUDY, :wall; over=[FLOW => maximum, FLOW => minimum])),
+    ("versus a parameter the answer is taken over",
+     "taken over Flow, so it cannot also be versus or solve_for",
      () -> collapse(STUDY, :rise; versus=FLOW, over=FLOW => maximum)),
+    ("for a parameter the answer is taken over",
+     "taken over Time, so it cannot also be versus or solve_for",
+     () -> required(SCRAM, FACE => maximum; solve_for=:time, equals=90.0,
+                    over=:time => maximum)),
     ("a run solved with save_idxs", "solve it without",
      () -> profile(solve_transient(REACTOR, AT_POWER, 0.0:1.0; save_idxs=[MESH[1, 1]]), FACE)),
     ("sweeping a variable", "is not a parameter",
      () -> sweep(LOOP, Pair[], LOOP.cell.ch.T_out => [1.0])),
 )
     @test_throws message call()
-end
-
-@testset "sweeping a parameter named as a column of the answers is an error" begin
-    @parameters time
-    @variables x(t)
-    @mtkcompile one = System([0 ~ x - time], t)
-    @test_throws "rename it" sweep(one, Pair[], one.time => [1.0])
 end
 
 # The answers of profile, collapse and field.
@@ -444,15 +448,35 @@ end
     @test [r.a for r in table(answer)] == [2.0]
 end
 
-@testset "printing an answer taken over a case with no result gives its reason" begin
-    answer = collapse(PATCHY, :y => maximum; versus=:a, over=:b => maximum)
-    @test occursin("no result at a = 1: there is none at 1 of the 3 values of b, the first at 2",
-                   sprint(show, MIME"text/plain"(), answer))
+@testset "printing $what gives the reason of a case with no result" for (what, answer, reason) in (
+    ("a profile", profile(PATCHY, :y), "no result at a = 1, b = 2: left out"),
+    ("a curve", collapse(CUT, FACE => maximum; versus=:time),
+     "no result at Time = 5 s: nothing was saved past 3 s, and the run returned Terminated"),
+    ("a requirement", required(PATCHY, :y => maximum; solve_for=:b, equals=9.5),
+     "no result at a = 1, b = 2: left out"),
+    ("a curve taken over a parameter",
+     collapse(PATCHY, :y => maximum; versus=:a, over=:b => maximum),
+     "no result at a = 1: there is none at 1 of the 3 values of b, the first at 2: left out"),
+    ("a requirement taken over a parameter",
+     required(PATCHY, :y => maximum; solve_for=:a, equals=7.0, over=:b => maximum),
+     "no result at a = 1: there is none at 1 of the 3 values of b, the first at 2: left out"),
+)
+    @test occursin(reason, sprint(show, MIME"text/plain"(), answer))
 end
 
-@testset "a variable of a steady sweep is taken over a swept parameter" begin
-    rows = table(profile(STUDY, WALL; at=FLOW => 0.2, over=POWER => maximum))
-    @test [r.value for r in rows] == last(STUDY.solutions[:, 1])[WALL]
+@testset "an answer at the cases that have a result gives no reason" begin
+    @test !occursin("no result", sprint(show, MIME"text/plain"(),
+                                        profile(PATCHY, :y; at=:a => 2)))
+end
+
+@testset "a variable of a steady sweep is taken over a swept parameter, in its order" begin
+    rows = table(profile(STUDY, WALL; at=FLOW => 0.2, over=POWER => values -> values[2]))
+    @test [r.value for r in rows] == STUDY.solutions[2, 1][WALL]
+end
+
+@testset "an answer is taken over the values at selects" begin
+    rows = table(profile(EMPTIED, level; at=:time => [0.0, 1.0, 4.0], over=:time => maximum))
+    @test only(rows).value == last(EMPTIED[level])
 end
 
 @testset "the value required over a parameter is the one its worst value requires" begin
@@ -471,7 +495,9 @@ end
 end
 
 @testset "a run that stopped early has no value over its whole time" begin
-    @test isempty(table(profile(CUT, FACE; over=:time => maximum)))
+    answer = profile(CUT, FACE; over=:time => maximum)
+    @test isempty(table(answer))
+    @test answer.missed == [(;)]
 end
 
 @testset "a field taken over time has the highest value each cell was saved at" begin
@@ -514,9 +540,15 @@ end
     @test [r.value for r in other] ≈ [r.value for r in RISE_LIMITED] .* 1.5 rtol = 0.02
 end
 
-@testset "at may not fix the parameter versus names" begin
-    @test_throws ArgumentError required(STUDY, :rise; solve_for=POWER, versus=FLOW,
-                                        at=[FLOW => 0.2])
+@testset "at leaves required the values of versus it names" begin
+    rows = table(required(STUDY, :rise; solve_for=POWER, versus=FLOW, at=FLOW => [0.3]))
+    @test rows == [last(RISE_LIMITED)]
+end
+
+@testset "at leaves the curve of required the values of solve_for it names" begin
+    met = only(table(required(GRID, :y => first; solve_for=:b, equals=3.0,
+                              at=[:a => 1, :b => [1, 2]])))
+    @test (met.from, met.to, met.beyond) == (1.0, 2.0, :above)
 end
 
 @testset "a curve below a limit it never meets is safe everywhere, heading to it above" begin

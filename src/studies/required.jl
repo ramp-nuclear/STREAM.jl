@@ -20,7 +20,7 @@ end
 """
     required(study, quantities...; solve_for, versus=nothing, equals=nothing, at=Pair[],
              over=Pair[], sigma=1.0, bound=:nominal) -> Required
-    required(sol, quantities...; solve_for=:time, equals, kwargs...) -> Required
+    required(sol, quantities...; solve_for, equals, kwargs...) -> Required
 
 The value of `solve_for` at which each quantity passes its limit, at every value of `versus`:
 the power each limit allows at each flow, say, or the time a transient reaches a value.
@@ -33,12 +33,13 @@ by straight lines between the solved cases. [`binding`](@ref) then keeps the lim
 - `sol`: a transient solution, as for [`profile`](@ref). It has no limits, so it needs `equals`
 - `quantities`: each a quantity, `quantity => reducer` or `quantity => reducer => Label(...)`,
   as for [`collapse`](@ref). One with a label of its own needs `equals`
-- `solve_for`: the parameter to solve for
+- `solve_for`: the parameter to solve for. A transient has one, `:time`
 - `versus`: the parameter to show the answer against. Every parameter `at` leaves free is
   kept, one row per value, whether it is named here or not
 - `equals`: the value to meet in place of the declared limits: a number, or
   `quantity => number` pairs
-- `at`: `parameter => value` pairs, as for [`profile`](@ref)
+- `at`: `parameter => value` pairs, as for [`profile`](@ref). The curve is read from the
+  values of `solve_for` named there alone
 - `over`: `parameter => reducer` pairs, as for [`collapse`](@ref)
 - `sigma`: how many standard deviations the band spans
 - `bound`: the curve followed to the limit: the `:nominal` one, or the `:conservative`,
@@ -63,9 +64,9 @@ whose value is not finite, is left out of the curve.
   three have one
 
 # Throws
-- `ArgumentError`: for a quantity with neither a reducer nor a limit, one with no limit, or a
-  label of its own, and no `equals`, or an `at` that fixes `solve_for` or `versus`. Also for
-  a steady solution in place of a study, which has no parameter to solve for
+- `ArgumentError`: for a quantity with neither a reducer nor a limit, or one with no limit, or
+  a label of its own, and no `equals`. Also for a steady solution in place of a study, which has
+  no parameter to solve for
 """
 function required(
     s::Sweep,
@@ -78,17 +79,13 @@ function required(
     sigma=1.0,
     bound=:nominal,
 )
-    s = _over(s, over)
-    walk, fixed = _dimension(s, solve_for), _fixed(s, at)
-    against = isnothing(versus) ? walk : _dimension(s, versus)
-    isnothing(versus) || walk != against ||
+    s = _asked(s, at, over)
+    walk = _dimension(s, solve_for)
+    isnothing(versus) || _dimension(s, versus) != walk ||
         throw(ArgumentError("solve_for and versus are the same parameter"))
-    any(in(keys(fixed)), (walk, against)) &&
-        throw(ArgumentError("at fixes solve_for or versus, which the question leaves free"))
     specs, labels = _with_reducer.(Ref(s), quantities), _own_label.(quantities)
     _check_distinct(first.(specs))
-    starts = [I for I in CartesianIndices(s.solutions)
-              if I[walk] == 1 && all(I[d] in k for (d, k) in fixed)]
+    starts = [I for I in CartesianIndices(s.solutions) if I[walk] == 1]
     others(I) = Base.structdiff(_case(s, I), NamedTuple{(_column(solve_for),)})
     limits = _result_limit.(Ref(s), first.(specs), labels)
     rows = NamedTuple[(; others(I)..., quantity=_column(q),
@@ -304,6 +301,7 @@ function Base.show(io::IO, ::MIME"text/plain", a::Required)
     isnothing(a.study.over) || print(io, ", ", _over_text(a.study))
     isempty(a.at) || print(io, " at ", _describe(a.study, a.at))
     foreach(r -> print(io, "\n  ", _sentence(a, r)), a.rows)
+    _show_holes(io, a.study)
 end
 
 """

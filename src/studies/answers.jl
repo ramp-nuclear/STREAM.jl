@@ -55,26 +55,32 @@ Quantities with one value per cell, in every case `at` selects, or in one soluti
   time picks the one after it. The end of the time span is a case with no result when the run
   was not saved up to it
 - `quantities`: each a key of the sweep's outputs, a variable a solution can be indexed by,
-  such as `ssys.ch.T`, or a function of the solution
+  such as `ssys.ch.T`, or a function of the solution. A transient gives the function one saved
+  time, read as a steady solution is, so `sol.t` and `sol(t)` are not available in it
 - `at`: `parameter => value` pairs, at values that were solved, or `parameter => values` for
   several. A parameter left out keeps every value
-- `over`: `parameter => reducer` pairs, each a parameter the answer is taken over in place of
-  showing its values. `over=:time => maximum` gives the highest value each cell reaches. The
-  reducer is a function of a cell's values in order of the parameter, such as `maximum` or
-  `last`, and its result counts as a value of the quantity. It sees the values solved, or the
-  times saved, and nothing between them. Where any of those has no result, neither has the
-  reduction, and the answer prints which it was
+- `over`: `parameter => reducer` pairs, each a parameter to reduce away, and the function that
+  reduces it. `over=:time => maximum` gives the highest value each cell reaches. The reducer is
+  given a cell's values in order of the parameter, those `at` selects, and its result counts as
+  a value of the quantity. It sees the values solved, or the states saved, and nothing between
+  them. Where any of those has no result, neither has the reduction. The reducer is applied to
+  each edge of a band by itself, so `lower` and `upper` bound the result of `minimum` and
+  `maximum`, and not of a reducer that falls as its values rise
 - `along`: the cells' positions, such as
   [`cell_centers(ssys.ch)`](@ref STREAM.Utilities.cell_centers). By default the cells are
   numbered
 - `sigma`: how many standard deviations the band spans
 
 # Returns
-A [`Profile`](@ref), with `cell` and `along` in each row.
+A [`Profile`](@ref), with `cell` and `along` in each row. Printing it, as any answer, gives the
+reason of each case with no result.
+
+# Throws
+- `ArgumentError`: for an `at` with a value that was not solved, or with none
 """
 function profile(s::Sweep, quantities...; at=Pair[], over=Pair[], along=nothing, sigma=1.0)
-    s = _over(s, over)
-    solved, missed = _cases(s, at)
+    s = _asked(s, at, over)
+    solved, missed = _cases(s)
     _check_distinct(quantities)
     rows = NamedTuple[
         (; _case(s, I)..., quantity=_column(q), cell, along=position, value=e.nominal, e...)
@@ -130,7 +136,7 @@ end
 """
     collapse(study, quantities...; versus, at=Pair[], over=Pair[], sigma=1.0,
              bound=:nominal) -> Collapsed
-    collapse(sol, quantities...; versus=:time, kwargs...) -> Collapsed
+    collapse(sol, quantities...; versus, kwargs...) -> Collapsed
 
 One number per case: the smallest margin along a channel, say, against the power, or against
 the time of a transient.
@@ -143,10 +149,11 @@ the time of a transient.
   limit, `minimum` for [`at_least`](@ref) and `maximum` for [`at_most`](@ref). A reducer whose
   result is not a value of the quantity takes a [`Label`](@ref) of its own, as in
   `:wall => argmax => Label("Hottest cell")`, and is then not compared with the limit
-- `versus`: the parameter to show it against, or a tuple of two for a map
+- `versus`: the parameter to show it against, or a tuple of two for a map. A transient has one,
+  `:time`
 - `at`: `parameter => value` pairs, as for [`profile`](@ref)
-- `over`: `parameter => reducer` pairs, as for [`profile`](@ref), taken cell by cell before the
-  quantity's own reducer
+- `over`: `parameter => reducer` pairs, as for [`profile`](@ref). `over` is applied first, to
+  each cell; the quantity's own reducer then acts on the result
 - `sigma`: how many standard deviations the band spans
 - `bound`: the curve `value` holds. The `:nominal` one, the `:lower` or `:upper` edge of the
   uncertainty band, or the `:conservative` edge, the one nearer the quantity's limit. A
@@ -165,8 +172,8 @@ and `upper` bound the result of `minimum` and `maximum`, and not of a reducer su
 function collapse(
     s::Sweep, quantities...; versus, at=Pair[], over=Pair[], sigma=1.0, bound=:nominal,
 )
-    s = _over(s, over)
-    solved, missed = _cases(s, at)
+    s = _asked(s, at, over)
+    solved, missed = _cases(s)
     specs, labels = _with_reducer.(Ref(s), quantities), _own_label.(quantities)
     _check_distinct(first.(specs))
     versus = versus isa Tuple ? collect(Any, versus) : Any[versus]
@@ -273,8 +280,8 @@ A [`Field`](@ref), with the center of each cell in the columns `x` and `z`.
 - `ArgumentError`: when `at` and `over` leave more than one case, or one with no result
 """
 function field(s::Sweep, solid, quantity=solid.T; at=Pair[], over=Pair[], sigma=1.0)
-    s = _over(s, over)
-    solved, missed = _cases(s, at)
+    s = _asked(s, at, over)
+    solved, missed = _cases(s)
     n = length(solved) + length(missed)
     n == 1 || throw(ArgumentError("a field shows one case, and at leaves $n"))
     isempty(solved) && throw(ArgumentError(
@@ -348,7 +355,5 @@ function Base.show(io::IO, ::MIME"text/plain", a::AbstractAnswer)
     isempty(a.at) || print(io, " at ", _describe(a.study, a.at))
     print(io, ": $(length(a.rows)) rows")
     isempty(a.missed) || print(io, ", $(length(a.missed)) cases with no result left out")
-    isnothing(a.study.over) && return
-    _show_holes(io, a.study, filter(h -> Base.structdiff(h, (; reason="")) in a.missed,
-                                    holes(a.study)))
+    _show_holes(io, a.study)
 end

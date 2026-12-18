@@ -256,7 +256,16 @@ else
 
     @testset "the title says what an answer is taken over" begin
         fig = Makie.plot(collapse(GIVEN, :rise; versus=:power, over=:flow => maximum))
-        @test axis_of(fig).title[] == "max over Flow"
+        @test axis_of(fig).title[] == "max over Flow from 0.2 to 0.3 kg/s"
+    end
+
+    @testset "drawing a required answer with no versus says $what" for (what, study, message) in (
+        ("to pass it, with a parameter left", GIVEN, "pass versus to required"),
+        ("to plot the curve, with none left", given_sweep(p -> plate(p, 0.2), POWERS;
+                                                         limits=LIMITS, labels=LABELS),
+         "plot the collapse of the same quantity versus Power"),
+    )
+        @test_throws message Makie.plot(required(study, :rise; solve_for=:power))
     end
 
     @testset "a map at some values of a parameter has no case without a result" begin

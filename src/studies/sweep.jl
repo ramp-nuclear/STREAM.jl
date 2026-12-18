@@ -129,10 +129,10 @@ end
 """
     Sweep
 
-The steady states of one compiled system over every combination of its parameters' values,
-returned by [`sweep`](@ref) and by `merge` of several. It keeps each case's solution, so a
-question can ask for anything a solution can be indexed by. Printing it lists the parameters,
-the outputs, the limits and the cases with no result.
+The solved cases of one model over every combination of its parameters' values: steady states
+from [`sweep`](@ref), or from `merge` of several, or the saved times of a transient. It keeps
+each case's solution, so a question can ask for anything a solution can be indexed by. Printing
+it lists the parameters, the outputs, the limits and the cases with no result.
 """
 struct Sweep{S,N,C<:AbstractArray{<:Any,N},O<:AbstractArray{<:Any,N},R}
     ssys::S
@@ -278,7 +278,7 @@ function _check_axis(ssys, parameter, values)
     name = _fullname(parameter)
     is_parameter(ssys, parameter) || throw(ArgumentError("$name is not a parameter"))
     isempty(values) && throw(ArgumentError("$name has no values to sweep"))
-    _column(parameter) in (_COLUMNS..., :time) &&
+    _column(parameter) in _COLUMNS &&
         throw(ArgumentError("$name is the name of a column of the answers: rename it"))
 end
 
@@ -480,38 +480,62 @@ Which dimension of the sweep `parameter` is.
 function _dimension(s::Sweep, parameter)
     d = findfirst(p -> _same(p, parameter), s.parameters)
     isnothing(d) || return d
+    _is_reduced(s.over, parameter) && throw(ArgumentError(
+        "the answer is taken over $(_label(s, parameter).text), so it cannot also be versus " *
+        "or solve_for"))
     swept = isempty(s.parameters) ? "nothing is swept" :
             "the sweep has " * join(_fullname.(s.parameters), ", ")
-    reduced = isnothing(s.over) ? "" : " after $(_over_text(s))"
-    throw(ArgumentError("$(_fullname(parameter)) is not swept; $swept$reduced"))
+    throw(ArgumentError("$(_fullname(parameter)) is not swept; $swept"))
 end
 
 """
-    _fixed(study, at) -> Dict
+    _select(study, at) -> Sweep
 
-The level, or the levels, each dimension named in `at` is held at.
+`study` with only the values `at` names of each parameter in it.
 """
-_fixed(s::Sweep, at) = Dict(map(_pairs(at)) do (p, values)
-    d = _dimension(s, p)
-    d => map(values) do value
-        k = something(findfirst(==(value), s.levels[d]), findlast(≈(value), s.levels[d]),
-                      Some(nothing))
-        isnothing(k) && throw(ArgumentError(
-            "$(_fullname(p)) = $value was not solved; its values are " *
-            join(_as_given.(s.levels[d]), ", ")))
-        k
+function _select(s::Sweep, at)
+    _check_once("at", at)
+    kept = Vector{Int}[eachindex(l) for l in s.levels]
+    for (p, values) in at
+        d = _dimension(s, p)
+        isempty(values) && throw(ArgumentError("at names no value of $(_fullname(p))"))
+        kept[d] = sort!(unique(_level(s, d, value) for value in values))
     end
-end)
+    # `map` keeps the array of a sweep with nothing swept, which indexing would unwrap.
+    cases = map(CartesianIndex, Iterators.product(kept...))
+    return Sweep(s.ssys, s.parameters, getindex.(s.levels, kept), s.solutions[cases],
+                 s.outputs[cases], s.banded, s.limits, s.labels)
+end
 
 """
-    _cases(study, at) -> (solved, holes)
+    _level(study, d, value) -> Int
 
-The indices of the cases `at` selects.
+Which of the values of dimension `d` is `value`. Of several that are equal to it but for
+rounding, the last, as a transient holds the state after an event last.
 """
-function _cases(s::Sweep, at)
-    fixed = _fixed(s, at)
-    chosen = [I for I in CartesianIndices(s.solutions) if all(I[d] in k for (d, k) in fixed)]
-    return filter(I -> !_ishole(s, I), chosen), filter(I -> _ishole(s, I), chosen)
+function _level(s::Sweep, d, value)
+    levels = s.levels[d]
+    return @something findfirst(==(value), levels) findlast(≈(value), levels) throw(
+        ArgumentError("$(_fullname(s.parameters[d])) = $value was not solved; its values are " *
+                      join(_as_given.(levels), ", ")))
+end
+
+"""
+    _check_once(keyword, pairs)
+
+Throw an `ArgumentError` when `pairs`, given as `keyword`, name one parameter twice.
+"""
+_check_once(keyword, pairs) = allunique(_column.(first.(pairs))) || throw(ArgumentError(
+    "$keyword names a parameter twice: give it once, with all its values or one reducer"))
+
+"""
+    _cases(study) -> (solved, holes)
+
+The indices of the cases with a result, and of those without.
+"""
+function _cases(s::Sweep)
+    cases = CartesianIndices(s.solutions)
+    return [I for I in cases if !_ishole(s, I)], [I for I in cases if _ishole(s, I)]
 end
 
 """
@@ -529,14 +553,20 @@ struct Reduction{S<:Sweep,F,C}
 end
 
 """
-    _over(study, axis => reducer) -> Sweep
-    _over(study, pairs) -> Sweep
+    _is_reduced(reduction, parameter) -> Bool
 
-`study` with one parameter less, or with each of the `pairs` taken in turn. A quantity in one
-of its cases is, cell by cell, the `reducer` of its values along `axis`. A case is a hole when
-any of those it is made of is.
+Whether `parameter` is one that a [`Reduction`](@ref), or one before it, reduced away.
 """
-_over(s::Sweep, pairs) = foldl(_over, pairs; init=s)
+_is_reduced(::Nothing, _) = false
+_is_reduced((; study, axis)::Reduction, parameter) =
+    _same(axis, parameter) || _is_reduced(study.over, parameter)
+
+"""
+    _over(study, axis => reducer) -> Sweep
+
+`study` with one parameter less. A quantity in one of its cases is, cell by cell, the `reducer`
+of its values along `axis`. A case is a hole when any of those it is made of is.
+"""
 function _over(s::Sweep, (axis, reducer)::Pair)
     d, label = _dimension(s, axis), _label(s, axis)
     rest = setdiff(1:ndims(s.solutions), d)
@@ -556,14 +586,30 @@ function _over(s::Sweep, (axis, reducer)::Pair)
 end
 
 """
+    _asked(study, at, over) -> Sweep
+
+The cases a question is asked of: those of `study` that `at` selects, taken over the parameters
+in `over`, one after the other.
+"""
+function _asked(s::Sweep, at, over)
+    over = _pairs(over)
+    _check_once("over", over)
+    return foldl(_over, over; init=_select(s, _pairs(at)))
+end
+
+"""
     _over_text(study) -> String
 
-What a study was reduced over, in words, such as `max over Time`, or nothing.
+What a study was reduced over, in words, such as `max over Time from 0 to 5 s`, or `""` for one
+that was not.
 """
 _over_text(s::Sweep) = isnothing(s.over) ? "" : _over_text(s.over)
 function _over_text((; study, axis, reducer)::Reduction)
     name = _reducer_text(reducer)
-    text = (isempty(name) ? "reduced " : name) * "over " * _label(study, axis).text
+    label, levels = _label(study, axis), study.levels[_dimension(study, axis)]
+    text = (isempty(name) ? "reduced " : name) * "over $(label.text) from " *
+           "$(_as_given(first(levels) * label.scale)) to " *
+           _in_unit(label, last(levels); given=true)
     return join(filter(!isempty, [_over_text(study), text]), ", ")
 end
 
@@ -621,9 +667,8 @@ _band(v, systematic, random) =
      inner_lower=v .- systematic, inner_upper=v .+ systematic)
 
 function Base.show(io::IO, ::MIME"text/plain", s::Sweep)
-    missed = holes(s)
     n = length(s.solutions)
-    print(io, "Sweep of $n case$(n == 1 ? "" : "s"), $(length(missed)) with no result")
+    print(io, "Sweep of $n case$(n == 1 ? "" : "s"), $(length(holes(s))) with no result")
     for (p, values) in zip(s.parameters, s.levels)
         print(io, "\n  ", _fullname(p), ": ", join(_number.(values), ", "))
     end
@@ -632,15 +677,16 @@ function Base.show(io::IO, ::MIME"text/plain", s::Sweep)
                                s.banded ? ", with uncertainty" : "")
     isempty(s.limits) ||
         print(io, "\n  limits: ", join(("$(_fullname(q)) $l" for (q, l) in s.limits), ", "))
-    _show_holes(io, s, missed)
+    _show_holes(io, s)
 end
 
 """
-    _show_holes(io, study, missed)
+    _show_holes(io, study)
 
-Print the reason of each of the `missed` cases, up to eight, on a line of its own.
+Print the reason of each case with no result, up to eight, on a line of its own.
 """
-function _show_holes(io, s, missed)
+function _show_holes(io, s)
+    missed = holes(s)
     for h in first(missed, 8)
         at = [p => h[_column(p)] for p in s.parameters]
         place = isempty(at) ? "" : " at " * _describe(s, at)
