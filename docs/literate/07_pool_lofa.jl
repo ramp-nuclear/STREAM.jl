@@ -46,7 +46,7 @@ using STREAM.Utilities: cosine_shape
 using ModelingToolkit: @named, mtkcompile
 using OrdinaryDiffEq: Rodas5P
 using OrdinaryDiffEqNonlinearSolve: BrownFullBasicInit
-using SteadyStateDiffEq: DynamicSS
+using SteadyStateDiffEq: DynamicSS, successful_retcode
 
 case = (
     L=0.6, n=6, nx=2,                                  # heated length [m], axial and lateral cells
@@ -204,17 +204,22 @@ ch_high, ch_low = (getproperty(sys, key).ch for key in keys(case.types));
 # coolant would heat far past what the correlations cover before the flow built up. Each
 # path gets its flow, the riser included, so the start is consistent whichever of them the
 # compiled system keeps.
+#
+# The plates' heat balances, in watts, resolve no finer than about 5e-9 W, so the absolute
+# tolerance is 1e-8. A tighter one can stop the solve at the start, where it returns the
+# guess.
 
 design = [sys.primary.inlet.ṁ => ṁ_design,
           sys.riser.inlet.ṁ => ṁ_design,
           ch_high.inlet.ṁ => case.types.high.design_ṁ,
           ch_low.inlet.ṁ => case.types.low.design_ṁ]
-sol_ss = solve_steady(sys, design; solver=DynamicSS(Rodas5P()), abstol=1e-10, reltol=1e-10)
+sol_ss = solve_steady(sys, design; solver=DynamicSS(Rodas5P()), abstol=1e-8, reltol=1e-10)
 sol_ss.retcode
 
-# Each type gets its design flow, and the kinetics sit at rated power, of which the decay heat
-# is the share the source gives:
+# The solve succeeded, each type gets its design flow, and the kinetics sit at rated power, of
+# which the decay heat is the share the source gives:
 
+@assert successful_retcode(sol_ss)
 @assert isapprox(sol_ss[ch_high.inlet.ṁ], case.types.high.design_ṁ; rtol=0.02)
 @assert isapprox(sol_ss[ch_low.inlet.ṁ], case.types.low.design_ṁ; rtol=0.02)
 @assert isapprox(sol_ss[sys.pk.P], 1.0; rtol=1e-9)
@@ -228,9 +233,8 @@ sol_ss.retcode
 # its condition is met. Saving onto every output time with `tstops` keeps saved values off
 # the solver's interpolation, which strays for this model between widely spaced steps.
 #
-# After each event the algebraic equations are solved again. The plates' heat balances, in
-# watts, resolve no finer than about 5e-9 W, so that solve takes a tolerance of 1e-8 instead of
-# the default 1e-10.
+# After each event the algebraic equations are solved again, to the same 1e-8 instead of the
+# default 1e-10.
 
 times = range(0.0, 1200.0; length=601)
 sol = solve_transient(sys, sol_ss, times; overrides=[sys.pump.dP_pump => 0.0],
