@@ -115,8 +115,8 @@ else
                         Any[:T], Pair[], NamedTuple[], [square(0, 0), square(1, 0)],
                         (Label("Across"), Label("Along")))
 
-    # Every answer can be drawn.
-    @testset "a $name is drawn, shading included" for (name, answer) in (
+    # Every answer can be drawn, and shaded.
+    const EVERY = (
         ("profile", profile(GIVEN, :wall; at=[:flow => 0.3])),
         ("profile of one case", profile(ONE, :wall)),
         ("curve", BY_POWER),
@@ -127,7 +127,17 @@ else
         ("binding answer", binding(ALLOWED)),
         ("field", CELLS),
     )
+
+    @testset "a $name is drawn" for (name, answer) in EVERY
         @test !allequal(Makie.colorbuffer(Makie.plot(answer; shade=true)))
+    end
+
+    # Every cell of the merged map has a case with no result at a corner, so none is shaded.
+    @testset "a $name is drawn with its shading" for (name, answer) in
+        filter(e -> first(e) != "map of two sweeps merged", EVERY)
+        ax = first(filter(b -> b isa Makie.Axis, Makie.plot(answer; shade=true).content))
+        fills = filter(p -> p isa Union{Makie.Poly,Makie.Band}, ax.scene.plots)
+        @test any(p -> p.color[] isa Makie.AbstractPattern, fills)
     end
 
     @testset "a profile of one case with no limit or label is drawn" begin
@@ -188,8 +198,8 @@ else
         @test [l.linestyle for l in draw(many).lines] == styles[mod1.(1:6, length(styles))]
     end
 
-    @testset "no two lines told apart by color share both color and line style" begin
-        @test allunique((l.color, l.linestyle) for l in draw(many).lines)
+    @testset "two flows told apart by color differ in line style" begin
+        @test allunique(l.linestyle for l in draw(BY_POWER).lines)
     end
 
     @testset "lines told apart by color are solid when the look gives color the solid style" begin
@@ -334,8 +344,9 @@ else
         @test axis_of(Makie.plot(BY_POWER)).ylabel[] == "max Coolant rise [K]"
     end
 
-    @testset "the figure's fontsize sizes the legend's text" begin
-        @test legend_of(Makie.plot(BY_POWER; figure=(; fontsize=8))).labelsize[] == 8
+    @testset "the legend's entries grow with the figure's text" begin
+        twice = legend_of(Makie.plot(BY_POWER; figure=(; fontsize=2 * FIGURES.BASE_FONTSIZE)))
+        @test collect(twice.patchsize[]) ≈ collect(2 .* look().legend.patchsize)
     end
 
     # A figure with text half the size the look is for.
@@ -562,18 +573,24 @@ else
         @test marks(Makie.plot(hot; crossing=true)) == 1
     end
 
+    """
+        crossing_dot(study) -> Makie.Scatter
+
+    The dot `crossings!` draws where the rise of `study` at 0.2 kg/s meets its limit.
+    """
+    function crossing_dot(study)
+        ax = new_axis()
+        drawn = Makie.plot!(ax, collapse(study, :rise; versus=:power, at=:flow => 0.2))
+        return only(filter(p -> p isa Makie.Scatter, added!(crossings!, ax, drawn)))
+    end
+    filled(dot) = Makie.to_color(dot.color[]) != Makie.to_color(:white)
+
     @testset "a crossing read across a case with no result is marked open" begin
-        line = only(draw(collapse(ACROSS, :rise; versus=:power, at=:flow => 0.2)).lines)
-        solved = isfinite.(line.y)
-        met = only(crossings(line.x[solved], line.y[solved], 20.0))
-        @test FIGURES._across_hole(line.x, solved, met)
+        @test !filled(crossing_dot(ACROSS))
     end
 
-    @testset "a crossing between two solved cases is not marked open" begin
-        line = only(draw(collapse(HOLED, :rise; versus=:power, at=:flow => 0.2)).lines)
-        solved = isfinite.(line.y)
-        met = only(crossings(line.x[solved], line.y[solved], 20.0))
-        @test !FIGURES._across_hole(line.x, solved, met)
+    @testset "a crossing between two solved cases is marked filled" begin
+        @test filled(crossing_dot(HOLED))
     end
 
     @testset "a required value read across a case with no result is marked where it is" begin
