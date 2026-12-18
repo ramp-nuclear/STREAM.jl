@@ -435,7 +435,7 @@ None of these validate or normalize their inputs; negatives, zeros and NaNs pass
 module Utilities
 using ModelingToolkit: Symbolics
 using Statistics: quantile
-using ..STREAM: duct
+using ..Components: _cell_boundaries
 include("utilities.jl")
 export rebin_extensive, rebin_intensive, cosine_shape, x_boundaries, cell_centers
 export local_power_shift

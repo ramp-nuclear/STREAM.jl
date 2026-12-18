@@ -211,6 +211,14 @@ end
         ch = Channel(; name=:ch, n=4, geometry=Duct(0.6, Circular(0.01); heated=w))
         @test cell_centers(ch) ≈ [0.075, 0.225, 0.375, 0.525]
     end
+
+    @testset "cells of unequal length are centered on their own midpoints" begin
+        @test Utilities._midpoints([0.0, 0.1, 0.4, 1.0]) ≈ [0.05, 0.25, 0.7]
+    end
+
+    @testset "a system that is not a channel" begin
+        @test_throws ArgumentError cell_centers(Pump(3.0e4; name=:pump))
+    end
 end
 
 @testset "local_power_shift (Python STREAM's power_perturbations tests)" begin

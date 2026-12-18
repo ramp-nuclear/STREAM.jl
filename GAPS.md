@@ -184,8 +184,12 @@ What remains:
 ### 8. Axial cells
 
 - **Cells of any length.** A channel splits its length into `n` equal cells. Python's channel
-  takes any `z_boundaries`, so its cells can differ in length.
-  `Utilities.cell_centers` assumes equal cells and changes with them.
+  takes any `z_boundaries`, so its cells can differ in length. The channel records the
+  boundaries of its cells when it is built, and `Utilities.cell_centers` reads them. Closing
+  the gap means the channel constructors take boundaries instead of `n`, and every place that
+  takes one cell length as `L / n` takes it per cell: `_channel_core`, each channel variant,
+  `ChannelState(sol, channel)`, the default of `q_OSV_saha_zuber`, and the far face of
+  `single_channel`.
 - **A solid's rows against a channel's cells.** `Connect.face` joins solid row `i` to channel
   cell `i` and checks only that their counts match. A `Slab` or `Cylinder` whose `z` is graded,
   or spans a length other than the channel's, heats each cell from a row at another height,
