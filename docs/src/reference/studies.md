@@ -19,6 +19,10 @@ The call is `sweep(sys, op, p => values, r => values; ...)`. Each of these is a 
 | one case, with its limits and labels | `sweep(sys, op; limits=..., labels=...)`, with nothing swept | [Show a temperature over the fuel](../howto/study_fields.md) |
 | another solver, or a bound on its work | `solver=DynamicSS(Rodas5P())`, `maxiters=1000` | [Ask your own question of a study](../howto/study_questions.md) |
 
+Two sweeps of the same question, such as one that solves again the cases another got wrong, are
+one study with `merge(first, second)`, as [Ask your own question of a
+study](../howto/study_questions.md) shows.
+
 ## Find the question
 
 In these, `study` is the sweep, `p` and `r` are parameters it swept, and `q` is a quantity with a
@@ -85,6 +89,7 @@ STREAM.Studies.at_most
 STREAM.Studies.Limit
 STREAM.Studies.issafe
 STREAM.Studies.holes
+Base.merge(::STREAM.Studies.Sweep, ::STREAM.Studies.Sweep)
 ```
 
 ## Questions

@@ -87,6 +87,24 @@ warm = sweep(sys, [channel.inlet.ṁ => 0.6], gaps, between; limits=study.limits
 plot(collapse(warm, wall; versus=gap))
 ```
 
+The cases the poor start got right need not be solved again. A second sweep over only the gaps
+that went wrong, from the better start, mends the first one: `merge` makes one study of the two,
+and where both have a result it keeps the second one's. The sweep you trust goes second:
+
+```@example questions
+redone = sweep(sys, [channel.inlet.ṁ => 0.6], gap => [0.0024, 0.0030], between;
+               limits=study.limits, labels=study.labels)
+mended = merge(cold, redone)
+worst_mended = [r.value for r in table(collapse(mended, wall; versus=gap))] # hide
+@assert worst_mended ≈ [r.value for r in table(collapse(warm, wall; versus=gap))] # hide
+plot(collapse(mended, wall; versus=gap))
+```
+
+Two sweeps over different ranges merge the same way, each from the start that suits it. Both
+have to ask the same question: the same parameters, outputs, limits and labels, which `merge`
+checks, and the same `check` and `uncertainties`. A combination of values neither sweep has is
+a case with no result, as [Find out why a case has no result](study_holes.md) describes.
+
 When no start suits every case, `solver=DynamicSS(Rodas5P())` integrates each one to its steady
 state, as [Get a steady solve to converge](steady_solve.md) describes. `sweep` hands it, and any
 other keyword it does not know, to [`solve_steady`](@ref).

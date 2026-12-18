@@ -161,7 +161,8 @@ T_hot = maximum(sol[channel.T_wall_left])
 # and says what to write for it. The how-to guides go further into one subject each:
 #
 # - [Ask your own question of a study](../howto/study_questions.md) sweeps a dimension, and asks
-#   for the outlet, the hottest cell or a temperature that is not a limit.
+#   for the outlet, the hottest cell or a temperature that is not a limit, and solves again
+#   the cases a poor start got wrong.
 # - [Change how a study's figure looks](../howto/study_figures.md) restyles a figure or leaves
 #   parts of it out, and draws into axes of your own.
 # - [Judge a study on its uncertainty](../howto/study_uncertainty.md) puts a band on every

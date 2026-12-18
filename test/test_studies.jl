@@ -119,7 +119,8 @@ end
 end
 
 @testset "a sweep with nothing swept prints as one case" begin
-    @test startswith(sprint(show, MIME"text/plain"(), ONE), "Sweep of 1 case, 0 with no result")
+    @test startswith(sprint(show, MIME"text/plain"(), ONE),
+                     "Sweep of 1 case, 0 with no result")
 end
 
 @testset "a design knob is swept like a parameter" begin
@@ -251,7 +252,8 @@ end
 end
 
 @testset "field of a solution gives the solid's value in each cell" begin
-    @test [r.value for r in table(field(ALONE, LOOP.cell.fuel))] == vec(ALONE[LOOP.cell.fuel.T])
+    rows = table(field(ALONE, LOOP.cell.fuel))
+    @test [r.value for r in rows] == vec(ALONE[LOOP.cell.fuel.T])
 end
 
 @testset "field places each value at the center of its cell" begin
@@ -520,6 +522,95 @@ end
                                 bound=:conservative)),
 )
     @test_throws "pass :lower or :upper" call()
+end
+
+# Merging.
+
+"""
+    along_p(values; y=identity, kwargs...) -> Sweep
+
+A sweep of `:p` over `values`, at `:q = 1`, whose output `y` is `y(p)`, or a `String`, the
+reason the case has no result. `kwargs` go to `given_sweep`.
+"""
+function along_p(values; y=identity, kwargs...)
+    outputs(p, _) = y isa String ? y : (; y=y(p))
+    return given_sweep(outputs, :p => values, :q => [1.0]; kwargs...)
+end
+
+"""
+    unlike(study; ssys=study.ssys, banded=study.banded) -> Sweep
+
+`study` with another system, or with uncertainties where it had none.
+"""
+unlike(s; ssys=s.ssys, banded=s.banded) =
+    Studies.Sweep(ssys, s.parameters, s.levels, s.solutions, s.outputs, banded, s.limits,
+                  s.labels)
+
+@testset "a merged study has every value either sweep has" begin
+    @test merge(along_p([1, 3]), along_p([2, 3, 4])).levels == [[1.0, 2.0, 3.0, 4.0], [1.0]]
+end
+
+@testset "a case neither merged sweep has is a hole that says so" begin
+    a = given_sweep((p, q) -> (; y=p), :p => [1, 2], :q => [1])
+    b = given_sweep((p, q) -> (; y=p), :p => [3], :q => [2])
+    @test [(h.p, h.q) for h in holes(merge(a, b))] == [(3.0, 1.0), (1.0, 2.0), (2.0, 2.0)]
+    @test all(h -> occursin("neither merged sweep", h.reason), holes(merge(a, b)))
+end
+
+@testset "where one merged sweep has a result and the other a hole, the result is kept" for
+    (a, b) in ((along_p([1, 2]; y="failed"), along_p([1, 2])),
+               (along_p([1, 2]), along_p([1, 2]; y="failed")))
+    @test isempty(holes(merge(a, b)))
+end
+
+@testset "where both merged sweeps have a result, the second one's is kept" begin
+    merged = merge(along_p([1, 2]), along_p([2]; y=p -> 10p))
+    @test vec([o.y for o in merged.outputs]) == [1.0, 20.0]
+end
+
+@testset "where both merged sweeps have a hole, the second one's reason is kept" begin
+    merged = merge(along_p([1]; y="first"), along_p([1]; y="second"))
+    @test only(holes(merged)).reason == "second"
+end
+
+@testset "a value equal but for rounding is one value of the merged study" begin
+    @test merge(along_p([0.3]), along_p([0.1 + 0.2])).levels == [[0.3], [1.0]]
+end
+
+@testset "merging three sweeps merges them in turn" begin
+    @test merge(along_p([1]), along_p([2]), along_p([3])).levels == [[1.0, 2.0, 3.0], [1.0]]
+end
+
+@testset "merging sweeps that differ in their $what is an error that names it" for
+    (what, other) in (
+    ("system", unlike(along_p([2]); ssys=:other)),
+    ("parameters swept", given_sweep((p, r) -> (; y=p), :p => [2], :r => [1.0])),
+    ("outputs", given_sweep((p, _) -> (; z=p), :p => [2], :q => [1.0])),
+    ("limits", along_p([2]; limits=[:y => at_most(1.0)])),
+    ("labels", along_p([2]; labels=[:y => Label("Y")])),
+    ("uncertainties", unlike(along_p([2]); banded=true)),
+)
+    @test_throws "differ in their $what" merge(along_p([1]), other)
+end
+
+@testset "a sweep with no case solved merges with one of any outputs" begin
+    @test length(holes(merge(along_p([1]), given_sweep((_, _) -> "failed", :p => [2],
+                                                       :q => [1.0])))) == 1
+end
+
+@testset "the merged halves of a sweep give the answers of the whole" begin
+    half(powers) = sweep(LOOP, Pair[], POWER => powers, FLOW => [0.2, 0.3]; output=rise,
+                         limits=STUDY.limits, labels=STUDY.labels)
+    merged = merge(half([1.0e4, 2.0e4]), half([3.0e4, 4.0e4]))
+    @test table(required(merged, :rise; solve_for=POWER, versus=FLOW)) == RISE_LIMITED
+end
+
+@testset "the merged halves of a sweep with uncertainties keep its band" begin
+    half(powers) = sweep(LOOP, Pair[], POWER => powers, FLOW => [0.3]; output=rise,
+                         limits=STUDY.limits,
+                         uncertainties=[POWER => Uncertainty(; systematic_relative=0.1)])
+    merged = merge(half([1.0e4]), half([2.0e4, 3.0e4]))
+    @test table(profile(merged, :rise)) == table(profile(BANDED, :rise))
 end
 
 # Printing.

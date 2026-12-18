@@ -143,7 +143,7 @@ and `upper` bound the result of `minimum` and `maximum`, and not of a reducer su
 
 # Throws
 - `ArgumentError`: for a quantity with neither a reducer nor a limit, or a `bound` on one with
-  no band. Also for a solution in place of a study, which has no parameter to show it against
+  no band. Also for a solution in place of a study: it has no parameter to show it against
 """
 function collapse(s::Sweep, quantities...; versus, at=Pair[], sigma=1.0, bound=:nominal)
     solved, missed = _cases(s, at)
@@ -230,8 +230,8 @@ end
     field(study, solid, quantity=solid.T; at=Pair[], sigma=1.0) -> Field
     field(sol, solid, quantity=solid.T) -> Field
 
-A quantity over the cells of a solid, in one case of a study or in one steady solution, on the
-solid's own geometry.
+A quantity over the cells of a solid, in one case of a study or in one steady solution, on
+the solid's own geometry.
 
 # Arguments
 - `study`: a [`Sweep`](@ref)
@@ -268,7 +268,8 @@ function field(s::Sweep, solid, quantity=solid.T; at=Pair[], sigma=1.0)
     return Field(s, rows, Any[quantity], _pairs(at), NamedTuple[], outlines,
                  cell_axes(body(solid)))
 end
-field(sol::NonlinearSolution, solid, quantity=solid.T) = field(_as_study(sol), solid, quantity)
+field(sol::NonlinearSolution, solid, quantity=solid.T) =
+    field(_as_study(sol), solid, quantity)
 
 """
     cell_outlines(sol, body) -> Vector

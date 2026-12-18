@@ -61,8 +61,8 @@ whose value is not finite, is left out of the curve.
 
 # Throws
 - `ArgumentError`: for a quantity with neither a reducer nor a limit, one with no limit, or a
-  label of its own, and no `equals`, or an `at` that fixes `solve_for` or `versus`. Also for a
-  solution in place of a study, which has no parameter to solve for
+  label of its own, and no `equals`, or an `at` that fixes `solve_for` or `versus`. Also for
+  a solution in place of a study, which has no parameter to solve for
 """
 function required(
     s::Sweep,

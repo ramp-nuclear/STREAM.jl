@@ -38,6 +38,13 @@ else
     # The case at 30 kW and 0.2 kg/s alone, as a sweep with nothing swept.
     const ONE = given_sweep(() -> plate(3.0e4, 0.2); limits=LIMITS, labels=LABELS)
 
+    # The lower powers at the lower flow, merged with the higher powers at the higher flow,
+    # so that half the cases are in neither sweep.
+    const MERGED = merge(given_sweep(plate, :power => [1.0e4, 2.0e4], :flow => [0.2];
+                                     limits=LIMITS, labels=LABELS),
+                         given_sweep(plate, :power => [3.0e4, 4.0e4], :flow => [0.3];
+                                     limits=LIMITS, labels=LABELS))
+
     const BY_POWER = collapse(GIVEN, :rise; versus=:power)
     const MAP = collapse(GIVEN, :rise; versus=(:power, :flow))
     const ALLOWED = required(GIVEN, :rise, :wall; solve_for=:power, versus=:flow)
@@ -115,6 +122,7 @@ else
         ("curve", BY_POWER),
         ("map", MAP),
         ("map with holes", collapse(DRY, :rise; versus=(:power, :flow))),
+        ("map of two sweeps merged", collapse(MERGED, :rise; versus=(:power, :flow))),
         ("required answer", ALLOWED),
         ("binding answer", binding(ALLOWED)),
         ("field", CELLS),

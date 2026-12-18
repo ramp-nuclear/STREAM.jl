@@ -130,9 +130,9 @@ end
     Sweep
 
 The steady states of one compiled system over every combination of its parameters' values,
-returned by [`sweep`](@ref). It keeps each case's solution, so a question can ask for anything
-a solution can be indexed by. Printing it lists the parameters, the outputs, the limits and
-the cases with no result.
+returned by [`sweep`](@ref) and by `merge` of two sweeps. It keeps each case's solution, so a
+question can ask for anything a solution can be indexed by. Printing it lists the parameters,
+the outputs, the limits and the cases with no result.
 """
 struct Sweep{S,N,C<:AbstractArray{<:Any,N},O<:AbstractArray{<:Any,N}}
     ssys::S
@@ -148,11 +148,11 @@ end
 """
     _as_study(sol) -> Sweep
 
-A steady solution as a [`Sweep`](@ref) of one case, with nothing swept and no outputs, limits
-or labels.
+A steady solution as a [`Sweep`](@ref) of one case, with nothing swept and no outputs,
+limits or labels.
 """
-_as_study(sol) =
-    Sweep(nothing, Any[], Vector{Float64}[], fill(sol), fill(nothing), false, Pair[], Pair[])
+_as_study(sol) = Sweep(nothing, Any[], Vector{Float64}[], fill(sol), fill(nothing), false,
+                       Pair[], Pair[])
 
 """
     sweep(ssys, op, parameter => values...; output=nothing, check=Returns(nothing),
@@ -288,6 +288,102 @@ holes(s::Sweep) =
 
 _case(s::Sweep, I) =
     NamedTuple(_column(p) => s.levels[d][I[d]] for (d, p) in enumerate(s.parameters))
+
+"""
+    merge(a::Sweep, b::Sweep...) -> Sweep
+
+One study of the cases of several sweeps of the same question, such as a sweep and a second
+one that solves some of its cases again from a better operating point.
+
+Along each parameter the merged study takes every value either sweep has, so its cases are
+every combination of those values. A case neither sweep has is a hole. Where both have a
+case, the one with a result is kept, and where both have one, the case of `b`, as `merge`
+does for the keys of two dictionaries. More than two sweeps merge in turn, from the left.
+
+# Arguments
+- `a`, `b`: sweeps of one compiled system over the same parameters, in the same order, with
+  the same outputs, limits and labels, and both with or both without uncertainties. Their
+  operating points, solvers and swept values may differ. `merge` sees the names of the
+  outputs and whether they carry a band, not the `output`, `check` and `uncertainties` that
+  made them, so make both sweeps with the same ones
+
+# Returns
+A [`Sweep`](@ref), to ask as any other.
+
+# Throws
+- `ArgumentError`: naming what differs between `a` and `b`
+"""
+function Base.merge(a::Sweep, b::Sweep)
+    differ = [what for (what, same) in (
+        "system" => a.ssys === b.ssys,
+        "parameters swept" => length(a.parameters) == length(b.parameters) &&
+                              all(_same.(a.parameters, b.parameters)),
+        "outputs" => _same_outputs(a, b),
+        "limits" => _same_pairs(a.limits, b.limits),
+        "labels" => _same_pairs(a.labels, b.labels),
+        "uncertainties" => a.banded == b.banded,
+    ) if !same]
+    what = join(differ, ", ", " and ")
+    isempty(differ) ||
+        throw(ArgumentError("the sweeps differ in their $what: merge needs them the same"))
+    levels = [sort!([la; filter(v -> !any(≈(v), la), lb)])
+              for (la, lb) in zip(a.levels, b.levels)]
+    cases = map(CartesianIndices(Tuple(length.(levels)))) do I
+        _kept(_entry(a, levels, I), _entry(b, levels, I))
+    end
+    return Sweep(a.ssys, a.parameters, levels, map(first, cases), map(last, cases),
+                 a.banded, a.limits, a.labels)
+end
+Base.merge(a::Sweep, b::Sweep, rest::Sweep...) = merge(merge(a, b), rest...)
+
+"""
+    _same_outputs(a, b) -> Bool
+
+Whether two sweeps' solved cases have outputs of the same names. A sweep with no case solved
+agrees with any other.
+"""
+function _same_outputs(a::Sweep, b::Sweep)
+    function named(s)
+        I = findfirst(x -> !(x isa Hole), s.solutions)
+        return isnothing(I) ? nothing : _names(s.outputs[I])
+    end
+    na, nb = named(a), named(b)
+    return isnothing(na) || isnothing(nb) || na == nb
+end
+_names(::Nothing) = ()
+_names(output) = keys(output)
+
+"""
+    _same_pairs(a, b) -> Bool
+
+Whether two lists of `key => value` pairs give the same keys the same values, in any order.
+"""
+_same_pairs(a, b) =
+    length(a) == length(b) && all(((k, v),) -> isequal(_lookup(b, k, nothing), v), a)
+
+"""
+    _entry(study, levels, I) -> (solution, outputs) or nothing
+
+The case of `study` at the values `levels` gives the index `I`, or `nothing` when the study
+does not have those values.
+"""
+function _entry(s::Sweep, levels, I)
+    J = [findfirst(≈(l[k]), sl) for (l, sl, k) in zip(levels, s.levels, Tuple(I))]
+    any(isnothing, J) && return nothing
+    K = CartesianIndex(J...)
+    return (s.solutions[K], s.outputs[K])
+end
+
+"""
+    _kept(a, b) -> (solution, outputs)
+
+Of the cases two merged sweeps have at one place, the one a merged study keeps: the one with
+a result, `b`'s when both or neither have one, and a hole where neither sweep has the place.
+"""
+_kept(::Nothing, ::Nothing) = (Hole("neither merged sweep has this case", nothing), nothing)
+_kept(a, ::Nothing) = a
+_kept(::Nothing, b) = b
+_kept(a, b) = first(b) isa Hole && !(first(a) isa Hole) ? a : b
 
 _label(s::Sweep, key) = _lookup(s.labels, key, Label(_fullname(key)))
 _limit(s::Sweep, key) = _lookup(s.limits, key, nothing)
