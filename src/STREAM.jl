@@ -378,17 +378,18 @@ hydraulic chains, [`face`](@ref) and [`faces`](@ref) for per-cell thermal contac
 [`one_sided`](@ref), [`single_channel`](@ref) and [`fuel_assembly`](@ref) return an uncompiled
 `System` already wired, leaving the caller to add boundary conditions and compile.
 [`assembly`](@ref) is the general form: it composes any components with any list of
-connections.
+connections. [`built_by`](@ref) reads back which function built a system, so a walk over a
+model's subsystems can tell a channel from a plate.
 
-[`assembly`](@ref), [`port`](@ref) and [`var_length`](@ref) are defined at the top level,
-since components use them too, and re-exported here.
+[`assembly`](@ref), [`port`](@ref), [`var_length`](@ref) and [`built_by`](@ref) are defined at
+the top level, since components use them too, and re-exported here.
 """
 module Assemblies
 using ModelingToolkit
 using ModelingToolkit: t_nounits as t, D_nounits as D
 using ..STREAM: Duct, duct
 using ..Components
-using ..STREAM: assembly, port, var_length
+using ..STREAM: assembly, port, var_length, built_by
     """
         STREAM.Assemblies.Connect
 
@@ -410,7 +411,7 @@ include("assemblies/concrete_assemblies.jl")
 export Connect
 export inseries, inparallel, weighted, face, faces, port, temperature_feedback
 export symmetric_plate, plate, one_sided, single_channel, fuel_assembly
-export assembly
+export assembly, built_by
 end
 
 """

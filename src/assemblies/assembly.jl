@@ -43,6 +43,34 @@ function assembly(connections, components...; name, parameters=[],
 end
 
 """
+    built_by(sys) -> Union{Function,Nothing}
+
+The function that built `sys`: the component, connector or arrangement, such as
+`Components.ChannelAndContacts`, `Components.FlowPort` or `Assemblies.fuel_assembly`. Each is
+marked `@component`, and ModelingToolkit records it on the system it returns. The record
+stays with the system when it is composed and compiled.
+
+# Arguments
+- `sys`: a system, compiled or not, such as `ssys.asm.c1`
+
+# Returns
+The function, or `nothing` for a system no such function built, such as one
+[`assembly`](@ref) returns.
+
+# Example
+```jldoctest
+julia> pump = Components.Pump(1.0e5; name=:pump);
+
+julia> Assemblies.built_by(pump) === Components.Pump
+true
+```
+"""
+function built_by(sys::ModelingToolkit.AbstractSystem)
+    record = ModelingToolkit.get_gui_metadata(sys)
+    return isnothing(record) ? nothing : getglobal(record.type.mod, record.type.name)
+end
+
+"""
     _flat(xs...) -> Vector{Equation}
 
 Every equation in `xs`, in order, however they nest: single equations, vectors and tuples of

@@ -111,7 +111,18 @@ Q
 ```
 
 The components keep the names they were built with, so the middle channel is `sys.asm.c2`
-and the first plate `sys.asm.p1`.
+and the first plate `sys.asm.p1`. Each also records the function that built it, which
+[`built_by`](@ref STREAM.Assemblies.built_by) reads back, so a model handed to you can be
+searched by kind. Every channel in the assembly:
+
+```@example fa
+using ModelingToolkit: get_systems
+using STREAM.Assemblies: built_by
+channels = [nameof(s) for s in get_systems(sys.asm) if built_by(s) === ChannelAndContacts]
+```
+
+The plates are found the same way, as `HeatDiffusion`, and
+[`body`](@ref STREAM.Components.body) gives each one's `Slab`.
 
 ## When the plates differ
 

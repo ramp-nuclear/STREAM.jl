@@ -15,3 +15,7 @@ Modules = [STREAM]
 Pages = ["assemblies/assembly.jl", "assemblies/port.jl"]
 Private = false
 ```
+
+```@docs
+STREAM.Assemblies.built_by
+```
