@@ -484,9 +484,7 @@ function Studies.crossings!(ax, d::DrawnLines{<:Union{Profile,Collapsed}}; given
         for met in crossings(x[solved], y[solved], target)
             lines!(ax, lift(b -> [Point2f(met, b), Point2f(met, target)], bottom); color,
                    linestyle, linewidth, FOLLOWS...)
-            # Open where the curve is only known on either side of a case with no result.
-            k = searchsortedlast(x, met)
-            across = !solved[k] || x[k] < met && !solved[k + 1]
+            across = _across_hole(x, solved, met)
             scatter!(ax, met, target; color=across ? :white : color, markersize,
                      strokecolor=across ? color : :white, strokewidth=1)
             layer.label || continue
@@ -497,6 +495,18 @@ function Studies.crossings!(ax, d::DrawnLines{<:Union{Profile,Collapsed}}; given
         end
     end
 end
+
+"""
+    _across_hole(x, solved, met) -> Bool
+
+Whether a curve with points at `x`, of which those marked `solved` have a result, meets its
+limit at `met` only across a case with no result: `crossings!` marks such a place open.
+"""
+function _across_hole(x, solved, met)
+    k = searchsortedlast(x, met)
+    return !solved[k] || x[k] < met && !solved[k + 1]
+end
+
 Studies.crossings!(_, ::Drawn; _...) = throw(ArgumentError(
     "crossings are marked on a profile, or on a collapsed quantity against one parameter"))
 

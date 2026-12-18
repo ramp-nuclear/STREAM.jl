@@ -27,6 +27,10 @@ else
     # The case at 30 kW and 0.2 kg/s has no result.
     const HOLED = given_sweep((p, f) -> (p, f) == (3.0e4, 0.2) ? "left out" : plate(p, f),
                               POWERS, FLOWS; limits=LIMITS, labels=LABELS)
+    # The case at 20 kW and 0.2 kg/s has no result, so the rise at that flow meets its limit, at
+    # 18 kW, between 10 and 30 kW.
+    const ACROSS = given_sweep((p, f) -> (p, f) == (2.0e4, 0.2) ? "left out" : plate(p, f),
+                               POWERS, FLOWS; limits=LIMITS, labels=LABELS)
     # The cases at the highest powers have no result, so the lines end in holes.
     const DRY = given_sweep((p, f) -> p / (4500 * f) > 25 ? "too hot" : plate(p, f), POWERS,
                             FLOWS; limits=LIMITS, labels=LABELS)
@@ -303,6 +307,28 @@ else
         marks = filter(p -> p isa Makie.Scatter,
                        added!(crossings!, ax, Makie.plot!(ax, BY_POWER)))
         @test [only(p[1][]) for p in marks] ≈ [Makie.Point2f(18, 20), Makie.Point2f(27, 20)]
+    end
+
+    @testset "a crossing read across a case with no result is marked open" begin
+        line = only(draw(collapse(ACROSS, :rise; versus=:power, at=:flow => 0.2)).lines)
+        solved = isfinite.(line.y)
+        met = only(crossings(line.x[solved], line.y[solved], 20.0))
+        @test FIGURES._across_hole(line.x, solved, met)
+    end
+
+    @testset "a crossing between two solved cases is not marked open" begin
+        line = only(draw(collapse(HOLED, :rise; versus=:power, at=:flow => 0.2)).lines)
+        solved = isfinite.(line.y)
+        met = only(crossings(line.x[solved], line.y[solved], 20.0))
+        @test !FIGURES._across_hole(line.x, solved, met)
+    end
+
+    @testset "a required value read across a case with no result is marked where it is" begin
+        ax = new_axis()
+        drawn = Makie.plot!(ax, required(ACROSS, :rise; solve_for=:power, versus=:flow))
+        mark = only(added!(unmet!, ax, drawn))
+        @test only(mark[1][]) ≈ Makie.Point2f(0.2, 18)
+        @test only(legend_texts(drawn)) == "read across a case\nwith no result"
     end
 
     # Cases with no result.
