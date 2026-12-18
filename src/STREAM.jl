@@ -306,9 +306,9 @@ include("components/heat_diffusion.jl")
 include("components/point_kinetics.jl")
 export FlowPort, ThermalPort, HydraulicTwoPort, flow_relation
 export Channel, Pump, Flapper, FrictionResistor, Gravity, Resistor, VolumetricFlowResistor
-export LocalPressureDrop, Inertia, HeatExchanger, bilinear_inertia
+export LocalPressureDrop, flow_areas, Inertia, HeatExchanger, bilinear_inertia
 export ResistorFromKnownPoint
-export ChannelAndContacts, ChannelHeatFlux, ConstantTemperature
+export ChannelAndContacts, ChannelHeatFlux, axial_gravity, ConstantTemperature
 export ConvectiveBoundary, HeatDiffusion, Slab, Cylinder, body
 export PointKinetics, point_kinetics_steady_state, U235_LAMBDA, U235_BETA_K, U235_LAMBDA_K
 export ReactivityController
@@ -378,7 +378,8 @@ hydraulic chains, [`face`](@ref) and [`faces`](@ref) for per-cell thermal contac
 [`one_sided`](@ref), [`single_channel`](@ref) and [`fuel_assembly`](@ref) return an uncompiled
 `System` already wired, leaving the caller to add boundary conditions and compile.
 [`assembly`](@ref) is the general form: it composes any components with any list of
-connections.
+connections. [`built_by`](@ref) reads back which constructor built a system, so a walk over a
+model's subsystems can tell a channel from a plate.
 
 [`assembly`](@ref), [`port`](@ref) and [`var_length`](@ref) are defined at the top level,
 since components use them too, and re-exported here.
@@ -406,11 +407,12 @@ export inseries, inparallel, weighted, face, faces, temperature_feedback
 end
 using .Connect
 
+include("assemblies/built_by.jl")
 include("assemblies/concrete_assemblies.jl")
 export Connect
 export inseries, inparallel, weighted, face, faces, port, temperature_feedback
 export symmetric_plate, plate, one_sided, single_channel, fuel_assembly
-export assembly
+export assembly, built_by
 end
 
 """
@@ -434,7 +436,7 @@ None of these validate or normalize their inputs; negatives, zeros and NaNs pass
 module Utilities
 using ModelingToolkit: Symbolics
 using Statistics: quantile
-using ..STREAM: duct
+using ..Components: _cell_boundaries   # the cells a channel recorded, private to Components
 include("utilities.jl")
 export rebin_extensive, rebin_intensive, cosine_shape, x_boundaries, cell_centers
 export local_power_shift

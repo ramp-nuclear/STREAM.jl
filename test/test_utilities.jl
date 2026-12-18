@@ -2,9 +2,9 @@ using Test
 using Random
 using STREAM
 using STREAM.Utilities
-using STREAM.Components: Pump, HeatExchanger, Channel
+using STREAM.Components: Pump, HeatExchanger, Channel, _BoundariesKey
 using STREAM.Assemblies: inseries
-using ModelingToolkit: @named, mtkcompile
+using ModelingToolkit: @named, mtkcompile, setmetadata
 
 @isdefined(build_loop) || include("fixtures.jl")
 
@@ -210,6 +210,17 @@ end
         w = @design_knob w = 0.03
         ch = Channel(; name=:ch, n=4, geometry=Duct(0.6, Circular(0.01); heated=w))
         @test cell_centers(ch) ≈ [0.075, 0.225, 0.375, 0.525]
+    end
+
+    @testset "cells of unequal length are centered on their own midpoints" begin
+        ch = Channel(; name=:ch, n=3, geometry=Duct(1.0, Circular(0.01)))
+        # No constructor takes boundaries yet, so record unequal ones on the channel.
+        unequal = setmetadata(ch, _BoundariesKey, [0.0, 0.1, 0.4, 1.0])
+        @test cell_centers(unequal) ≈ [0.05, 0.25, 0.7]
+    end
+
+    @testset "cell_centers refuses a system that is not a channel" begin
+        @test_throws ArgumentError cell_centers(Pump(3.0e4; name=:pump))
     end
 end
 

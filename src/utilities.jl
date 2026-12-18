@@ -239,11 +239,12 @@ function x_boundaries(clad_N, fuel_N, clad_w, meat_w)
 end
 
 """
-    cell_centers(channel) -> AbstractRange
-    cell_centers(sol, channel) -> AbstractRange
+    cell_centers(channel) -> Vector
+    cell_centers(sol, channel) -> Vector
 
 The position of each cell's center along a channel [m], measured from its `inlet` port, for
-plotting a profile: `lines!(ax, cell_centers(ch), sol[ch.T])`.
+plotting a profile: `lines!(ax, cell_centers(ch), sol[ch.T])`. Each center is the midpoint of
+the two cell boundaries the channel recorded when it was built.
 
 Cell `i` of every per-cell variable of the channel (`T`, `T_wall_left`, `q_left`, ...) sits
 at the `i`-th position, in either flow direction. In reversed flow the coolant enters at the
@@ -262,40 +263,48 @@ is up:
   that is a design knob ([`@design_knob`](@ref STREAM.@design_knob))
 
 # Returns
-`n` positions, `L / n` apart.
+One position per cell, `n` in all.
 
 # Throws
-- `ArgumentError`: from the one-argument form, for a channel whose length is a design knob
+- `ArgumentError`: for a system that is not a STREAM channel, and from the one-argument
+  form for a channel whose length is a design knob
 
 # Examples
 ```jldoctest
-julia> ch = Components.Channel(; name=:ch, n=4, geometry=Duct(0.6, Circular(0.01)));
+julia> ch = Components.Channel(; name=:ch, n=4, geometry=Duct(1.0, Circular(0.01)));
 
 julia> Utilities.cell_centers(ch)
-0.075:0.15:0.525
+4-element Vector{Float64}:
+ 0.125
+ 0.375
+ 0.625
+ 0.875
 ```
 """
 function cell_centers(channel)
-    L = Symbolics.value(duct(channel).L)
-    L isa Real || throw(ArgumentError(
+    z = Symbolics.value.(_cell_boundaries(channel))
+    all(x -> x isa Real, z) || throw(ArgumentError(
         "the length of $(nameof(channel)) is a design knob: read it from a solution with " *
         "cell_centers(sol, channel)"))
-    return _centers(L, length(channel.T))
+    return _midpoints(z)
 end
 
 function cell_centers(sol, channel)
-    # A length fixed by a number unwraps to it, even when a knob elsewhere in the duct made
-    # it symbolic.
-    L = Symbolics.value(duct(channel).L)
-    return _centers(L isa Real ? L : sol.ps[L], length(channel.T))
+    z = map(_cell_boundaries(channel)) do boundary
+        # A number is read as it is, also one a knob elsewhere in the duct wrapped as symbolic.
+        value = Symbolics.value(boundary)
+        return value isa Real ? value : sol.ps[boundary]
+    end
+    return _midpoints(z)
 end
 
 """
-    _centers(L, n) -> AbstractRange
+    _midpoints(z) -> Vector
 
-The centers of `n` equal cells over a length `L`.
+The midpoint of each pair of neighbouring boundaries in `z`, one fewer than `z` holds. The
+boundaries may be any distance apart.
 """
-_centers(L, n) = range(L / 2n, L - L / 2n; length=n)
+_midpoints(z) = (z[1:(end - 1)] .+ z[2:end]) ./ 2
 
 """
     local_power_shift(power, relative_shift=1.0, percentile=90.0) -> Array
