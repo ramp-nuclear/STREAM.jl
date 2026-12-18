@@ -477,6 +477,11 @@ else
         @test reduce(vcat, [[minimum(b)[1], maximum(b)[1]] for b in boxes]) ≈ [0, 0.2, 0.3, 1]
     end
 
+    @testset "the axis of versus on a required figure ends at the first and last swept value" begin
+        ax = axis_of(laid_out(Makie.plot(ALLOWED)))
+        @test collect(extrema(ax.finallimits[])[i][1] for i in 1:2) ≈ [0.2, 0.3]
+    end
+
     @testset "the legend of a required answer's shading says it is unsafe or not known" begin
         drawn = draw(required_of(row(0.2, 3.0e4, :below), row(0.3, 2.0e4, :below)))
         shade!(new_axis(), drawn)

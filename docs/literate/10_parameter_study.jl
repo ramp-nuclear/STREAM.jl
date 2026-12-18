@@ -127,6 +127,9 @@ allowed = required(study, :osv, :chf, :T_wall; solve_for=power, versus=flow)
 
 fig_allowed = plot(allowed; shade=true)
 
+# Only what was solved and found within every limit is left clear. The axis ends at the lowest
+# and the highest flow swept, since nothing is known past them.
+#
 # [`binding`](@ref STREAM.Studies.binding) keeps the limit met first at each flow. Every answer is
 # a table, with a row for each point, that DataFrames.jl reads as it is:
 

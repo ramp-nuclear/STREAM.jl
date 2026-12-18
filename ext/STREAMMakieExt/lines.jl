@@ -386,7 +386,8 @@ end
 # Everything but the region `_clear_region` finds, which is known to be safe. Between two
 # neighbouring values of `versus` where both have such a region, the edge of the shading runs
 # straight from one to the other. Next to a value with none, the strip between them is shaded
-# from the bottom of the axis to the top, and so is the axis past the first and the last value.
+# from the bottom of the axis to the top, and so is the axis past the first and the last value,
+# where an axis given wider limits shows it.
 function Studies.shade!(ax, d::DrawnLines{<:Required}; given...)
     color = _hatch(_layer(:shade, values(given)))
     (; x, low, high, known) = _clear_region(d)
