@@ -71,7 +71,7 @@ That edge becomes the line, and what is compared with the limit:
 
 ```@example bounds
 low = collapse(study, :chf; versus=power, sigma=2.0, bound=:conservative)
-plot(low; crossing=true)
+plot(low)
 ```
 
 `required` takes the same `bound`, each quantity on its own conservative edge:

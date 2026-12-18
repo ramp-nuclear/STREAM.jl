@@ -11,7 +11,9 @@ against two, and the solid's own cells for a [`Field`](@ref STREAM.Studies.Field
   `:quantity`. What varies and is not named takes the next free one
 - `col`: the parameter, or `:quantity`, that gives each of its values a panel
 - `figure`, `axis`: attributes for Makie's `Figure` and `Axis`, which replace what the answer
-  would write: `axis=(; title="Margin", yscale=log10)`
+  would write: `axis=(; title="Margin", yscale=log10)`. The figure is as large as its axes, of
+  the look's `size`, and its keys need; `figure=(; size)` fixes it, and the axes then keep
+  their shape inside it
 - `layers`: one keyword for each thing drawn. It takes `false` to leave the layer out, `true`
   to draw it as [`look`](@ref STREAM.Studies.look) says, or a `NamedTuple` of changes to that
 
@@ -23,10 +25,10 @@ against two, and the solid's own cells for a [`Field`](@ref STREAM.Studies.Field
 | `contour`, `cells` | yes | the body of a map and of a field. They take changes only |
 | `limit` | yes | the declared limits, [`limit!`](@ref STREAM.Studies.limit!) |
 | `shade` | no | the unsafe side, [`shade!`](@ref STREAM.Studies.shade!) |
-| `crossing` | no | where each curve meets its limit, [`crossings!`](@ref STREAM.Studies.crossings!) |
+| `crossing` | on a `Collapsed` | where each curve meets its limit, and the value there, [`crossings!`](@ref STREAM.Studies.crossings!) |
 | `unmet` | yes | limits not met in the solved range, [`unmet!`](@ref STREAM.Studies.unmet!) |
 | `holes` | yes | the part of a map with no result, [`holes!`](@ref STREAM.Studies.holes!) |
-| `colorbar`, `legend` | yes | the keys. The legend's `position` is `:right`, or `:lt`, `:lb`, `:rt` or `:rb` inside the axis |
+| `colorbar`, `legend` | yes | the keys. The legend's `position` is `:right`, `:bottom`, or `:lt`, `:lb`, `:rt` or `:rb` inside the axis |
 
 `lines`, `contour`, `cells`, `colorbar` and `legend` pass their keywords on to Makie.
 
@@ -41,7 +43,7 @@ function Makie.plot(
     axis=(;),
     limit=true,
     shade=false,
-    crossing=false,
+    crossing=a isa Collapsed,
     unmet=true,
     holes=true,
     colorbar=true,
@@ -51,9 +53,11 @@ function Makie.plot(
     _check_rows(a)
     return with_theme(study_theme()) do
         panels = _panels(a, col)
-        fig = Figure(; size=_size(a, col, length(panels)), look().figure..., figure...)
+        given = merge(look().figure, figure)
+        fig = Figure(; given...)
+        shape = _shape(_size(a, col), given)
         axes = map(enumerate(panels)) do (k, panel)
-            Axis(fig[1, k]; _axis(a, panel.title, k)..., axis...)
+            Axis(fig[1, k]; shape..., _axis(a, panel.title, k)..., axis...)
         end
         length(axes) > 1 && linkaxes!(axes...)
         drawn = map(axes, panels) do ax, panel
@@ -69,7 +73,8 @@ function Makie.plot(
         end
         _keys!(fig, drawn, _layer(:colorbar, colorbar), _layer(:legend, legend))
         isnothing(col) || isempty(_subtitle(a)) || Makie.Label(
-            fig[0, 1:length(axes)], _subtitle(a); color=look().ink, fontsize=13)
+            fig[0, 1:length(axes)], _subtitle(a); color=look().ink)
+        haskey(given, :size) || resize_to_layout!(fig)
         return fig
     end
 end
@@ -214,16 +219,24 @@ function _told_by(a, key)
 end
 
 """
-    _size(answer, col, n) -> (width, height)
+    _size(answer, col) -> (width, height)
 
-The size of a figure: from the look, or with `col` wide enough for `n` panels.
+The size of each axis of a figure, from the look: that of a figure of lines or a map, of a
+field, or with `col`, of one panel.
 """
-_size(_, ::Nothing, _) = look().size.lines
-_size(::Field, ::Nothing, _) = look().size.field
-function _size(_, _, n)
-    width, height = look().size.panel
-    return (140 + width * n, height)
-end
+_size(_, ::Nothing) = look().size.lines
+_size(::Field, ::Nothing) = look().size.field
+_size(_, _) = look().size.panel
+
+"""
+    _shape(size, figure) -> NamedTuple
+
+The attributes that give an axis its `size`, `(width, height)`. In a figure whose attributes
+`figure` give it a size of its own, the axis takes the shape of `size` alone, as large as its
+place allows.
+"""
+_shape((width, height), figure) =
+    haskey(figure, :size) ? (; aspect=AxisAspect(width / height)) : (; width, height)
 
 """
     _axis(answer, title, k) -> NamedTuple
@@ -236,7 +249,21 @@ function _axis(a, title, k)
     grid(key) = get(look().axis, key, _islines(a))
     return (; title, xlabel=_axis_text(x), ylabel=k == 1 ? _axis_text(y) : "",
             yticklabelsvisible=k == 1, xgridvisible=grid(:xgridvisible),
-            ygridvisible=grid(:ygridvisible))
+            ygridvisible=grid(:ygridvisible), _swept_range(a)...)
+end
+
+"""
+    _swept_range(answer) -> NamedTuple
+
+The axis attributes that end the x axis of a `Required` at the first and the last value of
+`versus`, so that it shows no value that was not swept. Other answers keep Makie's margins.
+"""
+_swept_range(_) = (;)
+function _swept_range(a::Required)
+    low, high = extrema(getproperty.(a.rows, _x_column(a))) .* first(_axes(a)).scale
+    # A hair wider, so that rounding does not drop a tick at either end.
+    hair = 1.0e-9 * (high - low)
+    return low < high ? (; limits=((low - hair, high + hair), nothing)) : (;)
 end
 
 """
@@ -347,7 +374,8 @@ _bound(a::Union{Collapsed,Required}) =
 """
     _keys!(fig, drawn, colorbar, legend)
 
-Add the color bar and the legend of the panels `drawn` to a figure.
+Add the color bar and the legend of the panels `drawn` to a figure. A map or a field has its
+color bar at the right and its legend under the axes.
 """
 function _keys!(fig, drawn, colorbar, legend)
     n = length(drawn)
@@ -359,11 +387,15 @@ function _keys!(fig, drawn, colorbar, legend)
     end
     isnothing(legend) && return
     (; position) = legend
-    haskey(INSIDE, position) || position === :right || throw(ArgumentError(
-        "a legend's position is :right, or inside the axis :lt, :lb, :rt or :rb, not :$position"))
+    haskey(INSIDE, position) || position in (:right, :bottom) || throw(ArgumentError(
+        "a legend's position is :right, :bottom, or inside the axis :lt, :lb, :rt or :rb, " *
+        "not :$position"))
     blocks, rest = legend_blocks(drawn...), Base.structdiff(legend, (; position))
-    if below
-        legend!(fig[2, 1:n], blocks; orientation=:horizontal, tellheight=true, rest...)
+    if below || position === :bottom
+        # Each block a column, so that the legend is no wider than its blocks side by side.
+        nbanks = maximum(b -> length(b.texts), blocks; init=1)
+        legend!(fig[2, 1:n], blocks; orientation=:horizontal, nbanks, tellheight=true,
+                rest...)
     elseif position === :right
         legend!(fig[1, n + 1], blocks; rest...)
     else

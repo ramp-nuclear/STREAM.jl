@@ -51,20 +51,32 @@ plot(osv)
 ## Text, scales and size
 
 `axis` and `figure` go to Makie's `Axis` and `Figure` as they are, and replace what the answer
-would have written. Here they add a title, put the ratio on a log scale and make the figure
-smaller:
+would have written. Here they add a title and put the ratio on a log scale:
 
 ```@example figures
-plot(osv; axis=(; title="Margin to significant void", yscale=log10, yticks=[1, 2, 5, 10]),
-     figure=(; size=(600, 360)))
+plot(osv; axis=(; title="Margin to significant void", yscale=log10, yticks=[1, 2, 5, 10]))
+```
+
+The axes have the size the look gives them, 480 by 300, and the figure grows to fit them and
+the legend. A `size` in `figure` fixes the figure instead, and the axes keep their shape, as
+large as the legend leaves room for. Its `fontsize` sets the size of all the text. The legend
+at the right takes width from the axes, so a narrow figure puts it under them, with
+`legend=(; position=:bottom)`. This one is 85 mm wide, for a journal column, in 8 pt text,
+and leaves out the values at the crossings, which would overlap at this width:
+
+```@example figures
+plot(osv; figure=(; size=(241, 250), fontsize=8), legend=(; position=:bottom),
+     crossing=(; label=false))
 ```
 
 A name or a unit that is wrong on every figure is better fixed in the `labels` of the sweep.
 
 ## Choose what tells the lines apart
 
-A free parameter takes color first, then line style, then marker. Name one to choose. With
-`linestyle`, the flows are drawn in one color with a style each:
+A free parameter takes color first, then line style, then marker. While no parameter takes the
+line style, the colors take the line styles in turn as well, so that the lines can be told
+apart without their colors. Name one to choose. With `linestyle`, the flows are drawn in one
+color with a style each:
 
 ```@example figures
 plot(osv; linestyle=flow)
@@ -80,17 +92,19 @@ plot(osv; col=flow)
 
 Each thing drawn is a layer with a keyword: `lines`, `bridge`, `band`, `limit`, `shade`, `crossing`,
 `unmet`, `holes`, `contour`, `cells`, `colorbar` and `legend`. A layer takes `false` to leave
-it out, `true` to draw it, or what to change about it. Without the limit:
+it out, `true` to draw it, or what to change about it. Without the limit and the places the
+lines meet it:
 
 ```@example figures
-plot(osv; limit=false)
+plot(osv; limit=false, crossing=false)
 ```
 
-`shade`, the unsafe side, and `crossing`, the place a line meets its limit, are drawn only when
-asked for:
+`crossing` marks each of those places and writes the value there, read off a straight line
+between the cases on either side. A `collapse` has it without asking, and a `profile` when
+asked. `shade`, the unsafe side, is drawn only when asked for:
 
 ```@example figures
-plot(osv; shade=true, crossing=true)
+plot(osv; shade=true)
 ```
 
 A `NamedTuple` changes a layer. Here the shade and the limit turn red, the shade loses its
@@ -124,12 +138,12 @@ layer functions say what each takes.
 ## Change every figure
 
 [`look!`](@ref STREAM.Studies.look!) changes what later figures start from. Keep the old look to
-put it back. Here `ramp` changes the colors the flows take, `limit` draws the limit dotted and
-black, and `axis` closes the box around the axis:
+put it back. Here `ramp` changes the colors the flows take, `color_alone` leaves their lines
+solid, `limit` draws the limit dotted and black, and `axis` closes the box around the axis:
 
 ```@example figures
 saved = look()
-look!(; ramp=:plasma, limit=(; color=:black, linestyle=:dot),
+look!(; ramp=:plasma, color_alone=true, limit=(; color=:black, linestyle=:dot),
       axis=(; topspinevisible=true, rightspinevisible=true))
 fig = plot(osv)
 look!(; saved...)

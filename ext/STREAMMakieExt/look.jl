@@ -7,27 +7,30 @@ const LOOK = Ref{NamedTuple}((;
     palette=["#2980b9", "#1abc9c", "#e67e22", "#8e44ad", "#7f8c8d", "#2c3e50"],
     ramp=Reverse(:viridis),
     ink="#2c3e50",
-    linestyles=[:solid, :dash, :dot, :dashdot],
+    # No plain dash or dot, which the limits and the bridges draw. The long dash is 8 line
+    # widths with gaps of 3, where a limit's dash is 3.
+    linestyles=[:solid, Makie.Linestyle([0.0, 8.0, 11.0]), :dashdot, :dashdotdot],
+    color_alone=false,
     markers=[:circle, :rect, :utriangle, :diamond, :dtriangle, :cross],
-    size=(; lines=(720, 420), field=(520, 520), panel=(400, 400)),
-    figure=(;),
+    size=(; lines=(480, 300), field=(360, 360), panel=(320, 200)),
+    figure=(; fontsize=13),
     axis=(; topspinevisible=false, rightspinevisible=false, xgridcolor=(:gray, 0.25),
-          ygridcolor=(:gray, 0.25), titlefont=:regular, titlesize=13),
+          ygridcolor=(:gray, 0.25), titlefont=:regular),
     lines=(; linewidth=2.4),
     bridge=(; linestyle=:dot, linewidth=1.8, alpha=0.7, plain=false),
     band=(; alpha=0.18, inner_alpha=0.35, split=false),
     limit=(; color="#e67e22", linestyle=:dash, linewidth=2.1, label=true, inline=false,
-           fontsize=12),
+           fontsize=nothing),
     shade=(; color="#e67e22", alpha=0.07, hatch=true, spacing=12, linewidth=1.0,
            hatch_alpha=0.5),
-    crossing=(; linestyle=:dash, linewidth=1.6, markersize=9, label=true, fontsize=11),
+    crossing=(; linestyle=:dash, linewidth=1.6, markersize=9, label=true, fontsize=nothing),
     unmet=(; markersize=12, strokewidth=1.6),
     holes=(; color=("#7f8c8d", 0.22), marker=nothing, markersize=10),
     contour=(; levels=12),
     cells=(; strokewidth=0),
     colorbar=(;),
     legend=(; position=:right, framevisible=false, titlefont=:regular, titlehalign=:left,
-            labelsize=12.5, titlesize=12.5, rowgap=1, patchsize=(22, 14)),
+            rowgap=1, patchsize=(32, 14)),
 ))
 
 """
@@ -82,6 +85,13 @@ function Studies.study_theme()
         Legend=Base.structdiff(legend, (; position=0)),
     )
 end
+
+"""
+    _fontsize(ax, layer) -> Real
+
+The size of a layer's text: its `fontsize`, or with `nothing` that of the figure's text.
+"""
+_fontsize(ax, layer) = something(layer.fontsize, Makie.theme(ax.scene, :fontsize)[])
 
 """
     _ramp(n) -> Vector

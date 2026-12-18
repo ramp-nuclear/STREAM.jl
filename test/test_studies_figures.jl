@@ -168,7 +168,7 @@ else
     end
 
     @testset "a parameter on col is not told apart on the lines" begin
-        @test channels(draw(alike; col=:flow)) == [:color => :quantity]
+        @test :flow ∉ last.(channels(draw(alike; col=:flow)))
     end
 
     @testset "quantities of different units on one axis are an error" begin
@@ -181,6 +181,33 @@ else
 
     @testset "a parameter with more values than line styles is told apart by color" begin
         @test length(unique(l.color for l in draw(many).lines)) == 6
+    end
+
+    @testset "lines told apart by color take the look's line styles in turn" begin
+        styles = look().linestyles
+        @test [l.linestyle for l in draw(many).lines] == styles[mod1.(1:6, length(styles))]
+    end
+
+    @testset "no two lines told apart by color share both color and line style" begin
+        @test allunique((l.color, l.linestyle) for l in draw(many).lines)
+    end
+
+    @testset "lines told apart by color are solid when the look says color alone" begin
+        saved = look()
+        look!(; color_alone=true)
+        drawn = draw(many)
+        look!(; saved...)
+        @test all(l -> l.linestyle === :solid, drawn.lines)
+    end
+
+    @testset "a line style given to the lines layer wins over the one that goes with color" begin
+        ax = new_axis()
+        Makie.plot!(ax, many; lines=(; linestyle=:solid))
+        @test allequal(p.linestyle[] for p in plots_of(Makie.Lines, ax))
+    end
+
+    @testset "the colors and the line styles of a parameter share one legend block" begin
+        @test length(legend_blocks(draw(many))) == 1
     end
 
     @testset "asking line styles to tell apart more values than they have is an error" begin
@@ -216,16 +243,68 @@ else
     end
 
     @testset "lines=false leaves the lines out" begin
-        @test count_of(Makie.Lines, axis_of(Makie.plot(BY_POWER; lines=false))) == 0
+        bare = Makie.plot(BY_POWER; lines=false, crossing=false)
+        @test count_of(Makie.Lines, axis_of(bare)) == 0
     end
 
     @testset "a NamedTuple changes the attributes of its layer" begin
-        wide = axis_of(Makie.plot(BY_POWER; lines=(; linewidth=7)))
+        wide = axis_of(Makie.plot(BY_POWER; lines=(; linewidth=7), crossing=false))
         @test all(p -> p.linewidth[] == 7, plots_of(Makie.Lines, wide))
     end
 
     @testset "axis attributes replace those the answer writes" begin
         @test axis_of(Makie.plot(BY_POWER; axis=(; title="Mine"))).title[] == "Mine"
+    end
+
+    # The size of a figure and of its axes, once Makie has laid it out.
+    function laid_out(fig)
+        Makie.colorbuffer(fig)
+        return fig
+    end
+    width_height(scene) = Tuple(Makie.widths(scene.viewport[]))
+    shape(ax) = /(width_height(ax.scene)...)
+    with_and_without_legend(; legend=true) =
+        [laid_out(Makie.plot(BY_POWER; legend=given)) for given in (legend, false)]
+
+    @testset "a legend at the right leaves the axes their size" begin
+        with, without = with_and_without_legend()
+        @test width_height(axis_of(with).scene) == width_height(axis_of(without).scene)
+    end
+
+    @testset "a legend at the right widens the figure" begin
+        with, without = with_and_without_legend()
+        @test first(width_height(with.scene)) > first(width_height(without.scene))
+    end
+
+    @testset "a legend at the bottom leaves the figure its width" begin
+        with, without = with_and_without_legend(; legend=(; position=:bottom))
+        @test first(width_height(with.scene)) == first(width_height(without.scene))
+    end
+
+    @testset "a legend at the bottom lengthens the figure" begin
+        with, without = with_and_without_legend(; legend=(; position=:bottom))
+        @test last(width_height(with.scene)) > last(width_height(without.scene))
+    end
+
+    @testset "a figure given a size keeps it" begin
+        fig = laid_out(Makie.plot(BY_POWER; figure=(; size=(600, 360))))
+        @test width_height(fig.scene) == (600, 360)
+    end
+
+    @testset "the axes of a figure given a size keep the look's shape" begin
+        fig = laid_out(Makie.plot(BY_POWER; figure=(; size=(600, 360))))
+        @test shape(axis_of(fig)) ≈ /(look().size.lines...) rtol = 0.01
+    end
+
+    @testset "every panel has the look's shape" begin
+        fig = laid_out(Makie.plot(BY_POWER; col=:flow))
+        panels = filter(b -> b isa Makie.Axis, fig.content)
+        @test all(ax -> shape(ax) ≈ /(look().size.panel...), panels)
+    end
+
+    @testset "the figure's fontsize sizes the legend's text" begin
+        fig = Makie.plot(BY_POWER; figure=(; fontsize=8))
+        @test only(filter(b -> b isa Makie.Legend, fig.content)).labelsize[] == 8
     end
 
     @testset "$what is an error that names it" for (what, message, call) in (
@@ -348,6 +427,23 @@ else
         @test [only(p[1][]) for p in marks] ≈ [Makie.Point2f(18, 20), Makie.Point2f(27, 20)]
     end
 
+    # The points a figure of lines marks, other than those on the lines: the crossings.
+    marks(fig) = count(p -> p isa Makie.Scatter && length(p[1][]) == 1, axis_of(fig).scene.plots)
+
+    @testset "a curve's crossings are marked without asking" begin
+        @test marks(Makie.plot(BY_POWER)) == 2
+    end
+
+    @testset "crossing=false leaves the crossings out" begin
+        @test marks(Makie.plot(BY_POWER; crossing=false)) == 0
+    end
+
+    @testset "a profile's crossings are marked only when asked" begin
+        hot = profile(GIVEN, :wall; at=[:flow => 0.3, :power => 4.0e4])
+        @test marks(Makie.plot(hot)) == 0
+        @test marks(Makie.plot(hot; crossing=true)) == 1
+    end
+
     @testset "a crossing read across a case with no result is marked open" begin
         line = only(draw(collapse(ACROSS, :rise; versus=:power, at=:flow => 0.2)).lines)
         solved = isfinite.(line.y)
@@ -378,13 +474,14 @@ else
     end
 
     @testset "the bridge joins the solved points on either side of a case with no result" begin
-        ax = axis_of(Makie.plot(collapse(HOLED, :rise; versus=:power)))
+        ax = axis_of(Makie.plot(collapse(HOLED, :rise; versus=:power); crossing=false))
         bridges = filter(p -> length(p[1][]) == 2, plots_of(Makie.Lines, ax))
         @test first.(only(bridges)[1][]) ≈ [20, 40]
     end
 
     @testset "bridge=false draws no bridge" begin
-        ax = axis_of(Makie.plot(collapse(HOLED, :rise; versus=:power); bridge=false))
+        ax = axis_of(Makie.plot(collapse(HOLED, :rise; versus=:power); bridge=false,
+                                crossing=false))
         @test isempty(filter(p -> length(p[1][]) == 2, plots_of(Makie.Lines, ax)))
     end
 
@@ -441,6 +538,11 @@ else
         drawn = Makie.plot!(ax, required_of(row(0.2, 3.0e4, :below), row(0.3, 2.0e4, :below)))
         boxes = [p[1][] for p in added!(shade!, ax, drawn) if p isa Makie.Poly]
         @test reduce(vcat, [[minimum(b)[1], maximum(b)[1]] for b in boxes]) ≈ [0, 0.2, 0.3, 1]
+    end
+
+    @testset "the axis of versus on a required figure ends at the first and last swept value" begin
+        ax = axis_of(laid_out(Makie.plot(ALLOWED)))
+        @test collect(extrema(ax.finallimits[])[i][1] for i in 1:2) ≈ [0.2, 0.3]
     end
 
     @testset "the legend of a required answer's shading says it is unsafe or not known" begin

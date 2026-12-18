@@ -59,9 +59,9 @@ Here `s` is a parameter the answer leaves free.
 | a panel for each value of a parameter, or for each quantity, in one unit | `plot(answer; col=s)`, `plot(answer; col=:quantity)` |
 | a parameter told apart by line style or marker | `plot(answer; linestyle=s)` |
 | the unsafe side shaded | `plot(answer; shade=true)` |
-| the place each line of a `profile` or a `collapse` meets its limit | `plot(answer; crossing=true)` |
+| the place each line of a `profile` meets its limit, which a `collapse` marks without asking | `plot(answer; crossing=true)` |
 | the systematic part of the uncertainty band | `plot(answer; band=(; split=true))` |
-| the legend inside the axis | `plot(answer; legend=(; position=:rt))` |
+| the legend inside the axis, or under it | `plot(answer; legend=(; position=:rt))`, `plot(answer; legend=(; position=:bottom))` |
 | a part left out | `plot(answer; legend=false)` |
 | a part restyled | `plot(answer; limit=(; color=:black, label="design limit"))` |
 | a line straight through a case with no result | `plot(answer; bridge=(; plain=true))` |

@@ -110,8 +110,11 @@ osv_by_power = collapse(study, :osv; versus=power)
 fig_osv = plot(osv_by_power)
 
 # The margin falls as the power rises, and the lines for the lowest flows stop where the
-# coolant boils. Two parameters in `versus` make a map, with the limit as a contour and the
-# cases with no result in grey:
+# coolant boils. A dot marks where each line meets the limit, with the power there written
+# under it, read off a straight line between the cases on either side.
+#
+# Two parameters in `versus` make a map, with the limit as a contour and the cases with no
+# result in grey:
 
 fig_map = plot(collapse(study, :osv; versus=(power, flow)))
 
@@ -127,6 +130,9 @@ allowed = required(study, :osv, :chf, :T_wall; solve_for=power, versus=flow)
 
 fig_allowed = plot(allowed; shade=true)
 
+# Only what was solved and found within every limit is left clear. The axis ends at the lowest
+# and the highest flow swept, since nothing is known past them.
+#
 # [`binding`](@ref STREAM.Studies.binding) keeps the limit met first at each flow. Every answer is
 # a table, with a row for each point, that DataFrames.jl reads as it is:
 

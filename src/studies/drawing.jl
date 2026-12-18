@@ -17,9 +17,14 @@ one there, so `look!(; shade=(; alpha=0.15))` keeps the rest of the shading.
 - `palette`: the colors that tell quantities apart
 - `ramp`: the colormap of maps and fields, and of lines that differ by a number
 - `ink`: the color of the text, and of the marks in the legend
-- `linestyles`, `markers`: what tells lines apart once color is taken
-- `size`: the size of a figure of `lines` or a map, of a `field`, and of one `panel`
-- `figure`, `axis`: attributes for every Makie `Figure` and `Axis`
+- `linestyles`, `markers`: what tells lines apart once color is taken. Line styles also go
+  with the colors, in turn, while no parameter takes them
+- `color_alone`: `true` to tell lines apart by color alone, without line styles
+- `size`: the size of the axes, `(width, height)`, of a figure of `lines` or a map, of a
+  `field`, and of each `panel` of several. A figure grows to fit its axes and its keys; when
+  it is given a size of its own, the axes keep this shape inside it
+- `figure`, `axis`: attributes for every Makie `Figure` and `Axis`. The `fontsize` of `figure`
+  sets the size of all the text
 - `lines`, `bridge`, `band`, `limit`, `shade`, `crossing`, `unmet`, `holes`, `contour`, `cells`,
   `colorbar`, `legend`: the layers of `plot(answer)`, each with the keywords it takes
 
@@ -51,7 +56,8 @@ where the limits are met.
 - `label`: `true` for the quantity and its value, `false`, or a text
 - `inline`: on a profile or a curve, whether to write the label beside the line rather than
   in the legend
-- `linestyle`, `linewidth`, `fontsize`: as in Makie
+- `linestyle`, `linewidth`: as in Makie
+- `fontsize`: of the label, `nothing` for that of the figure's text
 """
 function limit! end
 
@@ -63,8 +69,9 @@ Mark the unsafe side of the declared limits, with a tint of strength `alpha` and
 
 On a [`Required`](@ref) what is left clear is known to be safe: every quantity was solved there
 and is within its limit. Everything else is shaded: the values of `solve_for` past the range
-that was solved, the values of `versus` past those swept, and, where a quantity gave no result
-or passes its limit more than once, every value. The legend says "unsafe or not known", or
+that was solved, and, where a quantity gave no result or passes its limit more than once, every
+value. The axis of `versus` ends at the first and the last value swept, and an axis given wider
+limits shades the values past them too. The legend says "unsafe or not known", or
 "unsafe" alone when a quantity is safe nowhere at every value of `versus`.
 
 # Throws
@@ -77,9 +84,12 @@ function shade! end
 """
     crossings!(ax, drawn; linestyle, linewidth, markersize, label, fontsize)
 
-Mark where each curve of a [`Profile`](@ref) or a [`Collapsed`](@ref) meets its limit, with a
-line down to the axis and, unless `label` is `false`, the value there. The mark is open where the
-place is read across a case with no result.
+Mark where each curve of a [`Profile`](@ref) or a [`Collapsed`](@ref) meets its limit.
+
+A line goes down to the axis from each place and, unless `label` is `false`, the value there is
+written in text of size `fontsize`, or of the figure's text for `nothing`. The mark is open
+where the place is read across a case with no result. It draws nothing on any other figure: the points of a `Required`
+are where the limits are met, and a map draws its limit as a contour.
 """
 function crossings! end
 
