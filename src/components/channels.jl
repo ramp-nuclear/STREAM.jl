@@ -13,8 +13,8 @@ Every channel reports these, read as `sol[ssys.ch.T]`. Per cell:
 - `dp`: pressure drop over the cell [Pa], the sum of the three below
 - `dp_friction`: wall friction
 - `dp_gravity`: the weight of the coolant
-- `dp_inertia`: what accelerates the cell's coolant, `(dz/A)·dṁ/dt` over the cell's length
-  `dz`, zero at a steady state
+- `dp_inertia`: the pressure that accelerates the cell's coolant, `(dz/A)·dṁ/dt`; zero at a
+  steady state
 
 For the whole channel:
 - `T_in`, `T_out`: temperature of the coolant entering and leaving [°C], whichever way it
@@ -94,8 +94,8 @@ reaches each face, and splices what this returns into its own lists.
 
 # Momentum
 
-The channel has one flow and one flow area, so each cell's inertia follows from its own length
-`dz`, and the cells' lengths add up to `L`:
+The channel has one flow and one flow area, so each cell's inertia follows from the cell
+length `dz`, and the cells' lengths add up to `L`:
 
     dp_inertia[i] ~ (dz / A) D(ṁ)
     (L / A) D(ṁ) ~ inlet.p - outlet.p - Σ_i (dp_friction[i] + dp_gravity[i])

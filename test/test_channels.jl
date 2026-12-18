@@ -645,26 +645,41 @@ end
     @test sol[upright.ch.dp_inertia] ≈ zeros(10) atol = 1e-3
 end
 
-@testset "the cells' pressures reach the outlet's while the flow changes" begin
-    # The pump stops at once, and the channel is the whole loop: its ends come to the same
-    # pressure, and the coolant's inertia alone pays for the friction.
+"""
+    _coasting_loop(Δt) -> (System, SciMLSolution)
+
+`build_loop` over 0.2 s, saved every `Δt`, after its pump stops at once. The channel is then the
+whole loop, and the coolant's inertia alone pays for the friction.
+"""
+function _coasting_loop(Δt)
     ssys = build_loop()
-    ch = ssys.ch
-    h = 1.0e-3
-    sol = solve_transient(ssys, solve_steady(ssys), 0.0:h:0.2;
+    sol = solve_transient(ssys, solve_steady(ssys), 0.0:Δt:0.2;
                           overrides=[ssys.pump.dP_pump => 0.0])
+    return ssys, sol
+end
+
+const Δt_coast = 1.0e-3
+ssys_coast, sol_coast = _coasting_loop(Δt_coast)
+
+@testset "the cells' pressures reach the outlet's while the flow changes" begin
+    ch, sol = ssys_coast.ch, sol_coast
     @test sol.retcode == ReturnCode.Success
-    @test sol[ch.dP] ≈ zeros(201) atol = 1e-6
+    # The channel's ends come to the same pressure.
+    @test sol[ch.dP] ≈ zero.(sol[ch.dP]) atol = 1e-6
     @test sum(first(sol[ch.dp_friction])) ≈ 3.0e4 rtol = 1e-6
     # build_loop's ten cells have the same length, so each has a tenth of the inertia.
     @test first(sol[ch.dp_inertia]) ≈ fill(-3.0e3, 10) rtol = 1e-6
-    # The cells' inertias add up to the channel's (L/A) dṁ/dt, by central difference.
-    ṁ = sol[ch.inlet.ṁ]
-    dṁ = (ṁ[3:end] .- ṁ[1:(end - 2)]) ./ 2h
-    @test sum.(sol[ch.dp_inertia][2:(end - 1)]) ≈ geom.L / flow_area(geom) .* dṁ rtol = 1e-3
-
     head = [ρ(H2O, last(T)) * last(v)^2 / 2 for (T, v) in zip(sol[ch.T], sol[ch.v])]
     @test last.(sol[ch.P]) .+ head ≈ sol[ch.outlet.p]
+end
+
+@testset "a channel's cell inertias add up to (L/A) dṁ/dt" begin
+    ch, sol = ssys_coast.ch, sol_coast
+    d = duct(ch)
+    ṁ = sol[ch.inlet.ṁ]
+    dṁ = (ṁ[3:end] .- ṁ[1:(end - 2)]) ./ 2Δt_coast
+    # rtol covers the central difference, O(Δt²).
+    @test sum.(sol[ch.dp_inertia][2:(end - 1)]) ≈ d.L / flow_area(d) .* dṁ rtol = 1e-3
 end
 
 @testset "a wall cooler than the coolant reports saturation as its ONB temperature" begin
