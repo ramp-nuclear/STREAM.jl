@@ -17,9 +17,9 @@ one there, so `look!(; shade=(; alpha=0.15))` keeps the rest of the shading.
 - `palette`: the colors that tell quantities apart
 - `ramp`: the colormap of maps and fields, and of lines that differ by a number
 - `ink`: the color of the text, and of the marks in the legend
-- `linestyles`, `markers`: what tells lines apart once color is taken. Line styles also go
-  with the colors, in turn, while no parameter takes them
-- `color_alone`: `true` to tell lines apart by color alone, without line styles
+- `linestyles`, `markers`: what tells lines apart once color is taken
+- `color_linestyles`: the line styles that lines told apart by color take as well, in turn,
+  while no parameter takes the line style. `[:solid]` tells them apart by color alone
 - `size`: the size of the axes, `(width, height)`, of a figure of `lines` or a map, of a
   `field`, and of each `panel` of several. A figure grows to fit its axes and its keys; when
   it is given a size of its own, the axes keep this shape inside it
@@ -87,13 +87,13 @@ function shade! end
 """
     crossings!(ax, drawn; linestyle, linewidth, markersize, strokewidth, label, fontsize)
 
-Mark where each curve of a [`Profile`](@ref) or a [`Collapsed`](@ref) meets its limit.
+Mark where each curve of a [`Profile`](@ref) or a [`Collapsed`](@ref) meets its limit. `plot`
+adds them to a `Collapsed` without asking, and to a `Profile` only when asked.
 
 A dot marks each place, with a line down to the axis, and with `label` the value there is
 written beside the line, in text of size `fontsize`, or of the figure's text for `nothing`. The
-dot is open where the place is read across a case with no result. It draws nothing on any
-other figure: the points of a `Required` are where the limits are met, and a map draws its
-limit as a contour.
+dot is open where the place is read across a case with no result. On a `Required`, a map or a
+field it draws nothing.
 """
 function crossings! end
 

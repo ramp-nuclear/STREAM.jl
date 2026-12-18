@@ -116,17 +116,15 @@ end
     _paired(styles) -> Vector{NamedTuple}
 
 The style that gives the levels of the column color tells apart a line style each as well,
-so that they can be told apart without their colors. The `n`th level takes the look's line
-styles in turn, `mod1(n, length(linestyles))`, apart from its color, so that a color shared by
-two levels does not come with the same style. There is none when line style is taken, when
-color is not in use, or when the look's `color_alone` is `true`.
+so that they can be told apart without their colors. The `n`th level also takes the `n`th of
+the look's `color_linestyles`, cycling. There is none when line style is taken, or when color
+is not in use.
 """
 function _paired(styles)
     k = findfirst(s -> s.channel === :color, styles)
-    (look().color_alone || isnothing(k) || any(s -> s.channel === :linestyle, styles)) &&
-        return []
+    (isnothing(k) || any(s -> s.channel === :linestyle, styles)) && return []
     (; column, levels) = styles[k]
-    linestyles = look().linestyles
+    linestyles = look().color_linestyles
     return [(; channel=:linestyle, column, levels,
              values=[linestyles[mod1(n, length(linestyles))] for n in eachindex(levels)])]
 end

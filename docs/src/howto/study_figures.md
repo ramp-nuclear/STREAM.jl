@@ -78,8 +78,8 @@ A name or a unit that is wrong on every figure is better fixed in the `labels` o
 ## Choose what tells the lines apart
 
 A free parameter takes color first, then line style, then marker. While no parameter takes the
-line style, the colors take the line styles in turn as well, so that the lines can be told
-apart without their colors. Name one to choose. With `linestyle`, the flows are drawn in one
+line style, the lines told apart by color also take the look's `color_linestyles` in turn, so
+that they can be told apart without their colors. Name one to choose. With `linestyle`, the flows are drawn in one
 color with a style each:
 
 ```@example figures
@@ -143,12 +143,13 @@ layer functions say what each takes.
 ## Change every figure
 
 [`look!`](@ref STREAM.Studies.look!) changes what later figures start from. Keep the old look to
-put it back. Here `ramp` changes the colors the flows take, `color_alone` leaves their lines
-solid, `limit` draws the limit dotted and black, and `axis` closes the box around the axis:
+put it back. Here `ramp` changes the colors the flows take, `color_linestyles` leaves their
+lines solid, `limit` draws the limit dotted and black, and `axis` closes the box around the
+axis:
 
 ```@example figures
 saved = look()
-look!(; ramp=:plasma, color_alone=true, limit=(; color=:black, linestyle=:dot),
+look!(; ramp=:plasma, color_linestyles=[:solid], limit=(; color=:black, linestyle=:dot),
       axis=(; topspinevisible=true, rightspinevisible=true))
 fig = plot(osv)
 look!(; saved...)

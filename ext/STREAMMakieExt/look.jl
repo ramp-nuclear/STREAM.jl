@@ -16,7 +16,7 @@ const LOOK = Ref{NamedTuple}((;
     # No plain dash or dot, which the limits and the bridges draw. The long dash is 8 line
     # widths with gaps of 3, where a limit's dash is 3.
     linestyles=[:solid, Makie.Linestyle([0.0, 8.0, 11.0]), :dashdot, :dashdotdot],
-    color_alone=false,
+    color_linestyles=[:solid, Makie.Linestyle([0.0, 8.0, 11.0]), :dashdot, :dashdotdot],
     markers=[:circle, :rect, :utriangle, :diamond, :dtriangle, :cross],
     size=(; lines=(480, 300), field=(360, 360), panel=(320, 200)),
     figure=(; fontsize=BASE_FONTSIZE),
@@ -37,7 +37,7 @@ const LOOK = Ref{NamedTuple}((;
     contour=(; levels=12),
     cells=(; strokewidth=0),
     colorbar=(; size=12, spinewidth=1.0, tickwidth=1.0, ticksize=5.0),
-    legend=(; position=:right, framevisible=false, titlefont=:regular, titlehalign=:left,
+    legend=(; position=nothing, framevisible=false, titlefont=:regular, titlehalign=:left,
             gridshalign=:left, rowgap=1, colgap=16, patchlabelgap=5, titlegap=8, groupgap=16,
             patchsize=(32, 14)),
 ))

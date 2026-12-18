@@ -192,9 +192,9 @@ else
         @test allunique((l.color, l.linestyle) for l in draw(many).lines)
     end
 
-    @testset "lines told apart by color are solid when the look says color alone" begin
+    @testset "lines told apart by color are solid when the look gives color the solid style" begin
         saved = look()
-        look!(; color_alone=true)
+        look!(; color_linestyles=[:solid])
         drawn = draw(many)
         look!(; saved...)
         @test all(l -> l.linestyle === :solid, drawn.lines)
@@ -303,6 +303,36 @@ else
     end
 
     legend_of(fig) = only(filter(b -> b isa Makie.Legend, fig.content))
+    # The rows and the columns of the figure's grid the legend takes.
+    function place(fig)
+        (; rows, cols) = legend_of(fig).layoutobservables.gridcontent[].span
+        return (; rows, cols)
+    end
+
+    @testset "a map's legend is $where with position $position" for (where, position, at) in (
+        ("at the right of the color bar", :right, (; rows=1:1, cols=3:3)),
+        ("under the axes", :bottom, (; rows=2:2, cols=1:2)),
+        ("inside the axis", :lt, (; rows=1:1, cols=1:1)),
+    )
+        @test place(Makie.plot(MAP; legend=(; position))) == at
+    end
+
+    @testset "a $name's legend is under it without a position" for (name, answer) in (
+        ("map", MAP), ("field", CELLS))
+        @test place(Makie.plot(answer)).rows == 2:2
+    end
+
+    @testset "a figure of lines has its legend at the right without a position" begin
+        @test place(Makie.plot(BY_POWER)) == (; rows=1:1, cols=2:2)
+    end
+
+    @testset "an axis shared by several quantities is labelled with their unit alone" begin
+        @test axis_of(Makie.plot(alike)).ylabel[] == "K"
+    end
+
+    @testset "the axis of one quantity is labelled with its name and unit" begin
+        @test axis_of(Makie.plot(BY_POWER)).ylabel[] == "max Coolant rise [K]"
+    end
 
     @testset "the figure's fontsize sizes the legend's text" begin
         @test legend_of(Makie.plot(BY_POWER; figure=(; fontsize=8))).labelsize[] == 8

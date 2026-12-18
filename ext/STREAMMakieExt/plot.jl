@@ -8,7 +8,8 @@ against two, and the solid's own cells for a [`Field`](@ref STREAM.Studies.Field
 
 # Arguments
 - `color`, `linestyle`, `marker`: the parameter each tells the lines apart by, or
-  `:quantity`. What varies and is not named takes the next free one
+  `:quantity`. What varies and is not named takes the next free one. While no parameter takes
+  the line style, the lines told apart by color take the look's `color_linestyles` in turn
 - `col`: the parameter, or `:quantity`, that gives each of its values a panel
 - `figure`, `axis`: attributes for Makie's `Figure` and `Axis`, which replace what the answer
   would write: `axis=(; title="Margin", yscale=log10)`. The figure is as large as its axes, of
@@ -30,7 +31,7 @@ against two, and the solid's own cells for a [`Field`](@ref STREAM.Studies.Field
 | `crossing` | on a `Collapsed` | where each curve meets its limit, [`crossings!`](@ref STREAM.Studies.crossings!); `(; label=true)` writes the value there |
 | `unmet` | yes | limits not met in the solved range, [`unmet!`](@ref STREAM.Studies.unmet!) |
 | `holes` | yes | the part of a map with no result, [`holes!`](@ref STREAM.Studies.holes!) |
-| `colorbar`, `legend` | yes | the keys. The legend's `position` is `:right`, `:bottom`, or `:lt`, `:lb`, `:rt` or `:rb` inside the axis |
+| `colorbar`, `legend` | yes | the keys. The legend's `position` is `:right`, `:bottom`, or `:lt`, `:lb`, `:rt` or `:rb` inside the axis; without one it is at the right of lines and under a map or a field |
 
 `lines`, `contour`, `cells`, `colorbar` and `legend` pass their keywords on to Makie.
 
@@ -259,9 +260,14 @@ end
 """
     _axis_text(label) -> String
 
-The text of a label on an axis or a legend title, with its unit in brackets.
+The text of a label on an axis or a legend title, with its unit in brackets, or the unit
+alone for a label with no text.
 """
-_axis_text(l::Label) = isempty(l.unit) ? l.text : "$(l.text) [$(l.unit)]"
+function _axis_text(l::Label)
+    isempty(l.unit) && return l.text
+    isempty(l.text) && return l.unit
+    return "$(l.text) [$(l.unit)]"
+end
 
 """
     _axes(answer) -> (x, y)
@@ -291,14 +297,16 @@ _versus(a::Required) = isnothing(a.versus) ?
 """
     _value_label(answer) -> Label
 
-What the values of an answer are: its quantities, with their reducers, in their shared unit.
+What the values of an answer are: the label of its one quantity, with its reducer, or, for
+several, their shared unit alone, since the legend names each.
 """
 function _value_label(a)
     labels = _value_labels(a)
     allequal((l.unit, l.scale) for l in labels) || throw(ArgumentError(
         "$(join((l.text for l in labels), ", ")) have different units or scales, so they do " *
         "not share an axis: draw them separately"))
-    return Label(join((l.text for l in labels), ", "), first(labels).unit, first(labels).scale)
+    length(labels) == 1 && return only(labels)
+    return Label("", first(labels).unit, first(labels).scale)
 end
 
 """
@@ -365,33 +373,34 @@ _bound(a::Union{Collapsed,Required}) =
     _keys!(fig, drawn, colorbar, legend)
 
 Add the color bar and the legend of the panels `drawn` to a figure. A map or a field has its
-color bar at the right and its legend under the axes. A legend under the axes stacks its
-blocks, each in as many columns as fit the width of the figure, as [`_wrap!`](@ref) finds.
+color bar at the right. The legend goes where its `position` says, or with none, at the right
+of lines and under a map or a field. A legend under the axes stacks its blocks, each in as
+many columns as fit the width of the figure, as [`_wrap!`](@ref) finds.
 """
 function _keys!(fig, drawn, colorbar, legend)
-    n = length(drawn)
-    below = !_islines(first(drawn).answer)
-    if below && !isnothing(colorbar)
-        n += 1
-        Colorbar(fig[1, n], first(drawn).body; label=_axis_text(first(drawn).value),
-                 labelcolor=look().ink, colorbar...)
-    end
+    panels = length(drawn)
+    surface = !_islines(first(drawn).answer)
+    barred = surface && !isnothing(colorbar)
+    barred && Colorbar(fig[1, panels + 1], first(drawn).body;
+                       label=_axis_text(first(drawn).value), labelcolor=look().ink,
+                       colorbar...)
     isnothing(legend) && return
-    (; position) = legend
+    position = something(legend.position, surface ? :bottom : :right)
     haskey(INSIDE, position) || position in (:right, :bottom) || throw(ArgumentError(
         "a legend's position is :right, :bottom, or inside the axis :lt, :lb, :rt or :rb, " *
         "not :$position"))
-    blocks, rest = legend_blocks(drawn...), Base.structdiff(legend, (; position))
+    blocks, rest = legend_blocks(drawn...), Base.structdiff(legend, (; position=0))
     isempty(blocks) && return
-    if below || position === :bottom
+    columns = panels + barred
+    if position === :bottom
         # Measured before the legend is added, whose own width would count.
         room = _room(fig)
-        _wrap!(legend!(fig[2, 1:n], blocks; tellheight=true, rest...), blocks, room)
+        _wrap!(legend!(fig[2, 1:columns], blocks; tellheight=true, rest...), blocks, room)
     elseif position === :right
-        legend!(fig[1, n + 1], blocks; rest...)
+        legend!(fig[1, columns + 1], blocks; rest...)
     else
         halign, valign = INSIDE[position]
-        legend!(fig[1, n], blocks; tellwidth=false, tellheight=false, halign, valign,
+        legend!(fig[1, panels], blocks; tellwidth=false, tellheight=false, halign, valign,
                 margin=_scale(fig.scene) .* ntuple(_ -> LEGEND_MARGIN, 4), rest...)
     end
 end
