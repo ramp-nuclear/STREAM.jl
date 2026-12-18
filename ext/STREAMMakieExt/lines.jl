@@ -439,8 +439,10 @@ end
 The legend text of the shading of a `Required`: "unsafe" when every target is the declared
 limit, and "past the target" when `equals` gave another.
 """
-_shade_text(d) = all(r -> r.target == _drawn_limit(d.answer, r.quantity).value, d.rows) ?
-                 "unsafe" : "past the target"
+_shade_text(d) =
+    # Exact: without `equals`, `required` copies the limit's value into `target`.
+    all(r -> r.target == _drawn_limit(d.answer, r.quantity).value, d.rows) ? "unsafe" :
+    "past the target"
 
 """
     _clear_region(drawn) -> (; x, low, high, known)
@@ -466,30 +468,41 @@ function _clear_region(d::DrawnLines{<:Required})
     xs = sort(unique(getproperty.(rows, column)))
     length(xs) > 1 ||
         throw(ArgumentError("shading a required figure takes at least two values of versus"))
-    regions = [_clear_at(filter(r -> r[column] == x, rows)) for x in xs]
+    (; study, solve_for) = answer
+    solved = study.levels[_dimension(study, solve_for)]
+    side = isempty(sides) ? :below : only(sides)
+    regions = [_clear_at(filter(r -> r[column] == x, rows), solved, side) for x in xs]
     low, high = getproperty.(regions, :low), getproperty.(regions, :high)
     return (; x=xs .* d.x.scale, low=low .* d.y.scale, high=high .* d.y.scale,
             known=all(r -> r.known, regions))
 end
 
 """
-    _clear_at(rows) -> (; low, high, known)
+    _clear_at(rows, solved, side) -> (; low, high, known)
 
 The values of `solve_for` known to be safe at one value of `versus`, given the rows of every
-quantity there. A quantity is safe from the start of its solved range, or from its `value` when
-safe above it, to the end of that range, or to its `value` when safe below it. The region is
-where all of them are, and `NaN` to `NaN` when there is none, or when a quantity is safe
-nowhere, `:mixed` or `:unsolved`. `known` is whether what lies outside it is known to be
-unsafe, which is so only when a quantity is safe nowhere: one end of a region is the end of a
-solved range, past which nothing is known.
+quantity there, the values `solved` of `solve_for`, and the `side` the quantities are safe on.
+A quantity is safe from the start of its solved range, or from its `value` when safe above it,
+to the end of that range, or to its `value` when safe below it. The region is where all of them
+are, up to the last value solved before a value in its `gaps`, or for a `side` of `:above`,
+from the first one solved after it. It is `NaN` to `NaN` when there is none, or when a quantity
+is safe nowhere, `:mixed` or `:unsolved`. `known` is whether what lies outside it is known to
+be unsafe, which is so only when a quantity is safe nowhere: one end of a region is the end of
+a solved range or a case with no result, past which nothing is known.
 """
-function _clear_at(rows)
+function _clear_at(rows, solved, side)
     safe_from(r) = r.safe === :above ? max(r.value, r.from) : r.from
     safe_to(r) = r.safe === :below ? min(r.value, r.to) : r.to
     unsafe(r) = r.safe === :nowhere
     any(r -> unsafe(r) || r.safe in (:mixed, :unsolved), rows) &&
         return (; low=NaN, high=NaN, known=any(unsafe, rows))
     low, high = maximum(safe_from, rows), minimum(safe_to, rows)
+    holes = [g for r in rows for g in r.gaps if low <= g <= high]
+    if !isempty(holes) && side === :above
+        low = solved[searchsortedfirst(solved, maximum(holes)) + 1]
+    elseif !isempty(holes)
+        high = solved[searchsortedfirst(solved, minimum(holes)) - 1]
+    end
     return low <= high ? (; low, high, known=false) : (; low=NaN, high=NaN, known=false)
 end
 

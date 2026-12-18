@@ -374,7 +374,7 @@ end
 
 @testset "a value that is not finite inside the solved range is a gap" for y in (
     [2.0, NaN, 0.0], [2.0, NaN, 3.0])
-    @test required_along(y).gaps == 1
+    @test required_along(y).gaps == [2.0]
 end
 
 @testset "an infinite value is left out of the curve" begin
@@ -435,6 +435,11 @@ end
 @testset "binding keeps the range every quantity was solved over" begin
     row = binding_of(1.0:4.0, [1.0, 2.0, NaN, NaN], :a => at_most(3.5), :b => at_most(10.0))
     @test (row.value, row.to) == (3.5, 2.0)
+end
+
+@testset "binding keeps every value a quantity left out inside that range" begin
+    row = binding_of(1.0:4.0, [1.0, NaN, 3.0, 4.0], :a => at_most(3.5), :b => at_most(10.0))
+    @test row.gaps == [2.0]
 end
 
 @testset "binding refuses $what" for (what, a, limits) in (

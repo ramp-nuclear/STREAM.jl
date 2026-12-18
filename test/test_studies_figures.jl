@@ -70,8 +70,8 @@ else
 
     # A row of a `Required` at a flow. The swept powers are 10 to 40 kW.
     row(flow, value, safe; quantity=:rise, from=1.0e4, to=4.0e4, beyond=:none, target=20.0,
-        crossings=[value], across_hole=false) =
-        (; flow, quantity, target, value, safe, crossings, from, to, beyond, across_hole,
+        crossings=[value], across_hole=false, gaps=Float64[]) =
+        (; flow, quantity, target, value, safe, crossings, from, to, gaps, beyond, across_hole,
          lower=NaN, upper=NaN)
     wall(args...; kwargs...) = row(args...; quantity=:wall, target=90.0, kwargs...)
 
@@ -652,6 +652,30 @@ else
 
     @testset "where the lowest values have no result, the shading is not known" begin
         @test !at(row(0.2, 3.5e4, :below; from=3.0e4)).known
+    end
+
+    """
+        clear_of(solved, limit) -> NamedTuple
+
+    The clear region of the shading of `required` for `:y = p * q`, over `p = 1, ..., 5` at
+    `q = 1, 2`, where the cases at `p` with `solved(p)` false have no result.
+    """
+    function clear_of(solved, limit)
+        study = given_sweep((p, q) -> solved(p) ? (; y=p * q) : "left out", :p => 1:5,
+                            :q => [1.0, 2.0]; limits=[:y => limit])
+        return FIGURES._clear_region(draw(required(study, :y; solve_for=:p, versus=:q)))
+    end
+
+    @testset "a value with no result inside the solved range is shaded" begin
+        @test clear_of(!=(3), at_most(100.0)).high == [2.0, 2.0]
+    end
+
+    @testset "a value with no result below where the limit is met is shaded" begin
+        @test clear_of(!=(2), at_most(4.0)).high == [1.0, 1.0]
+    end
+
+    @testset "where the safe side is above, a value with no result is shaded with those below" begin
+        @test clear_of(!=(4), at_least(2.0)).low == [5.0, 5.0]
     end
 
     @testset "the edge of the shading does not move when the axis is zoomed" begin

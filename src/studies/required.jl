@@ -50,8 +50,8 @@ whose value is not finite, is left out of the curve.
   the lowest such place. `:unsolved` with no case to judge by, and `:unknown` for a quantity
   with no declared limit, or with a label of its own
 - `crossings`: every place the curve meets `target`, one it only touches included
-- `from`, `to`: the range of `solve_for` the curve covers, and `gaps`, the number of cases
-  left out inside it
+- `from`, `to`: the range of `solve_for` the curve covers, and `gaps`, the values of
+  `solve_for` inside it at which a case is left out
 - `across_hole`: whether one of those lies between the two cases `value` is read from
 - `beyond`: for a curve that never meets the target, the side of the range it is heading to
   it on, `:below` or `:above`, or `:none`
@@ -153,7 +153,7 @@ function _meet(curve, edge, limit, target)
         crossings=found,
         from=isempty(x) ? NaN : first(x),
         to=isempty(x) ? NaN : last(x),
-        gaps=isempty(x) ? 0 : last(kept) - first(kept) + 1 - length(kept),
+        gaps=isempty(x) ? Float64[] : curve.x[setdiff(first(kept):last(kept), kept)],
         across_hole=!isnan(value) && x[k] < value && kept[k + 1] > kept[k] + 1,
         beyond=isempty(found) ? _heading(x, y, target) : :none,
         nominal=first(ends),
@@ -228,7 +228,8 @@ Of several quantities, the one that limits `solve_for` first at each value: the 
 where the safe side is below it, the highest where it is above. Where one quantity is safe
 nowhere, or has no case to judge by, that one. Where all are safe everywhere nothing binds,
 and the row kept is the first quantity's, with `safe` still `:everywhere`. `from` and `to` become
-the range every quantity was solved over: past it, one that was not solved might bind.
+the range every quantity was solved over, and `gaps` every value inside it at which one was
+not: there, or past the range, one that was not solved might bind.
 
 # Throws
 - `ArgumentError`: when the safe range is not all on one side of one value: a quantity is
@@ -241,8 +242,7 @@ function binding(a::Required)
         "none a label of its own"))
     cases = _case_columns.(a.rows)
     groups = [a.rows[cases .== Ref(c)] for c in unique(cases)]
-    rows = NamedTuple[merge(_first_met(g), (; from=maximum(r -> r.from, g),
-                                            to=minimum(r -> r.to, g))) for g in groups]
+    rows = NamedTuple[_solved_by_all(_first_met(g), g) for g in groups]
     return Required(a.study, rows, a.quantities, a.labels, a.solve_for, a.versus, a.at,
                     a.bound, a.sigma)
 end
@@ -253,6 +253,17 @@ end
 The parameter values of a row of an answer.
 """
 _case_columns(row) = Base.structdiff(row, NamedTuple{_COLUMNS})
+
+"""
+    _solved_by_all(row, rows) -> NamedTuple
+
+`row` with `from`, `to` and `gaps` those of the range every one of `rows` was solved over.
+"""
+function _solved_by_all(row, rows)
+    from, to = maximum(r -> r.from, rows), minimum(r -> r.to, rows)
+    gaps = sort!(unique(g for r in rows for g in r.gaps if from <= g <= to))
+    return merge(row, (; from, to, gaps))
+end
 
 function _first_met(rows)
     blocked = findfirst(r -> r.safe in (:nowhere, :unsolved), rows)
@@ -298,7 +309,7 @@ function _sentence(a::Required, r)
 
     target = _in_unit(label, r.target; given=true)
     range = "$(_number(r.from * x.scale)) to $(_in_unit(x, r.to))"
-    gaps = iszero(r.gaps) ? "" : "; $(r.gaps) cases in that range gave no result"
+    gaps = isempty(r.gaps) ? "" : "; no result at " * join(_in_unit.(Ref(x), r.gaps), ", ")
     if isnan(r.value)
         side = get(Dict(:everywhere => ", safe throughout", :nowhere => ", unsafe throughout"),
                    r.safe, "")
