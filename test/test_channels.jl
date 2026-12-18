@@ -656,5 +656,12 @@ end
         ChannelAndContacts(; name=:down, n=3, geometry=geom, g=-G_EARTH),
     ]
     @test axial_gravity.(chs) == [G_EARTH, 0.0, -G_EARTH]
+end
+
+@testset "a compiled model's channel carries the gravity it was built with" begin
+    @test axial_gravity(build_loop(; n=3, g_acc=G_EARTH).ch) == G_EARTH
+end
+
+@testset "only a channel carries an axial gravity" begin
     @test_throws ArgumentError axial_gravity(Pump(1.0; name=:pump))
 end
