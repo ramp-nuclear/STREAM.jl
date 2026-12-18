@@ -228,12 +228,15 @@ end
 """
     _axis(answer, title, k) -> NamedTuple
 
-The attributes of the axis of panel `k`.
+The attributes of the axis of panel `k`. A figure of lines has a grid and a map or a field
+has none, unless the look's `axis` entry says otherwise.
 """
 function _axis(a, title, k)
     x, y = _axes(a)
+    grid(key) = get(look().axis, key, _islines(a))
     return (; title, xlabel=_axis_text(x), ylabel=k == 1 ? _axis_text(y) : "",
-            yticklabelsvisible=k == 1, xgridvisible=_islines(a), ygridvisible=_islines(a))
+            yticklabelsvisible=k == 1, xgridvisible=grid(:xgridvisible),
+            ygridvisible=grid(:ygridvisible))
 end
 
 """

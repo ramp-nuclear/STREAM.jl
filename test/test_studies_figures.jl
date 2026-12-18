@@ -227,6 +227,28 @@ else
         @test_throws message call()
     end
 
+    @testset "a figure of lines has a grid, and a map has none" for (answer, grid) in (
+        (BY_POWER, true), (MAP, false))
+        ax = axis_of(Makie.plot(answer))
+        @test ax.xgridvisible[] == ax.ygridvisible[] == grid
+    end
+
+    @testset "the look's axis entry turns off the grid of a figure of lines" begin
+        saved = look()
+        look!(; axis=(; xgridvisible=false, ygridvisible=false))
+        ax = axis_of(Makie.plot(BY_POWER))
+        look!(; saved...)
+        @test !ax.xgridvisible[] && !ax.ygridvisible[]
+    end
+
+    @testset "an axis attribute given to plot wins over the look's axis entry" begin
+        saved = look()
+        look!(; axis=(; xgridvisible=false))
+        ax = axis_of(Makie.plot(BY_POWER; axis=(; xgridvisible=true)))
+        look!(; saved...)
+        @test ax.xgridvisible[]
+    end
+
     @testset "look! merges a NamedTuple into the entry it names, and no other" begin
         saved = look()
         look!(; shade=(; alpha=0.5))
