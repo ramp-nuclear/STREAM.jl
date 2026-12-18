@@ -582,20 +582,49 @@ end
     @test merge(along_p([0.3]), along_p([0.1 + 0.2])).levels == [[0.3], [1.0]]
 end
 
+@testset "at a value equal but for rounding, the second sweep's case is kept" begin
+    merged = merge(along_p([0.3]), along_p([0.1 + 0.2]; y=p -> 10p))
+    @test only(merged.outputs).y == 10 * (0.1 + 0.2)
+end
+
+@testset "a value equal to zero but for rounding is zero in the merged study" begin
+    @test merge(along_p([0.0, 1.0]), along_p([0.1 + 0.2 - 0.3, 2.0])).levels ==
+          [[0.0, 1.0, 2.0], [1.0]]
+end
+
+@testset "two values of one sweep equal but for rounding are one value of the merged study" begin
+    merged = merge(along_p([1.0, 1.0 + 1.0e-12]), along_p([1.0 + 5.0e-13]; y=_ -> 99.0))
+    @test [o.y for o in vec(merged.outputs)] == [99.0]
+end
+
 @testset "merging three sweeps merges them in turn" begin
     @test merge(along_p([1]), along_p([2]), along_p([3])).levels == [[1.0, 2.0, 3.0], [1.0]]
 end
 
 @testset "merging sweeps that differ in their $what is an error that names it" for
     (what, other) in (
-    ("system", unlike(along_p([2]); ssys=:other)),
     ("parameters swept", given_sweep((p, r) -> (; y=p), :p => [2], :r => [1.0])),
     ("outputs", given_sweep((p, _) -> (; z=p), :p => [2], :q => [1.0])),
     ("limits", along_p([2]; limits=[:y => at_most(1.0)])),
     ("labels", along_p([2]; labels=[:y => Label("Y")])),
     ("uncertainties", unlike(along_p([2]); banded=true)),
 )
-    @test_throws "differ in their $what" merge(along_p([1]), other)
+    @test_throws "sweep 2 differs from the first in its $what" merge(along_p([1]), other)
+end
+
+@testset "merging sweeps of two systems is an error that asks for one compiled system" begin
+    @test_throws "one compiled system" merge(along_p([1]), unlike(along_p([2]); ssys=:other))
+end
+
+@testset "merging three sweeps names the one that differs" begin
+    @test_throws "sweep 3 differs from the first in its labels" merge(
+        along_p([1]), along_p([2]), along_p([3]; labels=[:y => Label("Y")]))
+end
+
+@testset "a limit only the second merged sweep declares is a difference" begin
+    once = along_p([1]; limits=[:y => at_most(1.0), :y => at_most(1.0)])
+    more = along_p([2]; limits=[:y => at_most(1.0), :z => at_most(2.0)])
+    @test_throws "differs from the first in its limits" merge(once, more)
 end
 
 @testset "a sweep with no case solved merges with one of any outputs" begin
