@@ -17,7 +17,9 @@ one there, so `look!(; shade=(; alpha=0.15))` keeps the rest of the shading.
 - `palette`: the colors that tell quantities apart
 - `ramp`: the colormap of maps and fields, and of lines that differ by a number
 - `ink`: the color of the text, and of the marks in the legend
-- `linestyles`, `markers`: what tells lines apart once color is taken
+- `linestyles`, `markers`: what tells lines apart once color is taken. Line styles also go
+  with the colors, in turn, while no parameter takes them
+- `color_alone`: `true` to tell lines apart by color alone, without line styles
 - `size`: the size of the axes, `(width, height)`, of a figure of `lines` or a map, of a
   `field`, and of each `panel` of several. A figure grows to fit its axes and its keys; when
   it is given a size of its own, the axes keep this shape inside it

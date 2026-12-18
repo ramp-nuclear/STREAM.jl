@@ -151,7 +151,7 @@ else
     end
 
     @testset "a parameter on col is not told apart on the lines" begin
-        @test channels(draw(alike; col=:flow)) == [:color => :quantity]
+        @test :flow ∉ last.(channels(draw(alike; col=:flow)))
     end
 
     @testset "quantities of different units on one axis are an error" begin
@@ -164,6 +164,33 @@ else
 
     @testset "a parameter with more values than line styles is told apart by color" begin
         @test length(unique(l.color for l in draw(many).lines)) == 6
+    end
+
+    @testset "lines told apart by color take the look's line styles in turn" begin
+        styles = look().linestyles
+        @test [l.linestyle for l in draw(many).lines] == styles[mod1.(1:6, length(styles))]
+    end
+
+    @testset "no two lines told apart by color share both color and line style" begin
+        @test allunique((l.color, l.linestyle) for l in draw(many).lines)
+    end
+
+    @testset "lines told apart by color are solid when the look says color alone" begin
+        saved = look()
+        look!(; color_alone=true)
+        drawn = draw(many)
+        look!(; saved...)
+        @test all(l -> l.linestyle === :solid, drawn.lines)
+    end
+
+    @testset "a line style given to the lines layer wins over the one that goes with color" begin
+        ax = new_axis()
+        Makie.plot!(ax, many; lines=(; linestyle=:solid))
+        @test allequal(p.linestyle[] for p in plots_of(Makie.Lines, ax))
+    end
+
+    @testset "the colors and the line styles of a parameter share one legend block" begin
+        @test length(legend_blocks(draw(many))) == 1
     end
 
     @testset "asking line styles to tell apart more values than they have is an error" begin
