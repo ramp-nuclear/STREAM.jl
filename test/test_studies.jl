@@ -203,6 +203,8 @@ end
      () -> required(SCRAM, FACE => maximum; solve_for=:time)),
     ("a time of a transient that was not saved", "its values are",
      () -> profile(SCRAM, FACE; at=:time => 0.1)),
+    ("versus a parameter the answer is taken over", "after max over Flow",
+     () -> collapse(STUDY, :rise; versus=FLOW, over=FLOW => maximum)),
     ("sweeping a variable", "is not a parameter",
      () -> sweep(LOOP, Pair[], LOOP.cell.ch.T_out => [1.0])),
 )
@@ -355,6 +357,81 @@ end
     met = only(table(required(SCRAM, FACE => maximum; solve_for=:time, equals=target))).value
     again = scram(; times=[0.0, met])
     @test hottest(again, length(again.t)) ≈ target rtol = 5e-3
+end
+
+# Answers taken over a parameter.
+
+# Two cells over a 2 by 3 grid: the first rises with both parameters, the second falls.
+const GRID = given_sweep((a, b) -> (; y=[a * b, 10 - a * b]), :a => 1:2, :b => 1:3)
+
+# The same with no result at a = 1 and b = 2.
+const PATCHY = given_sweep((a, b) -> (a, b) == (1, 2) ? "left out" : (; y=[a * b, 10 - a * b]),
+                           :a => 1:2, :b => 1:3)
+
+@testset "an answer taken over a parameter reduces each cell's values along it: $name" for
+    (name, over, values) in (
+    ("maximum", :b => maximum, [6.0, 8.0]),
+    ("last", :b => last, [6.0, 4.0]),
+)
+    rows = table(profile(GRID, :y; at=:a => 2, over))
+    @test [r.value for r in rows] == values
+end
+
+@testset "an answer is taken over several parameters in turn" begin
+    rows = table(profile(GRID, :y; over=[:b => maximum, :a => minimum]))
+    @test [r.value for r in rows] == [3.0, 8.0]
+end
+
+@testset "a collapse taken over a parameter reduces along it before along the cells" begin
+    rows = table(collapse(GRID, :y => minimum; versus=:a, over=:b => maximum))
+    @test [r.value for r in rows] == [3.0, 6.0]
+end
+
+@testset "a case taken over one with no result has none" begin
+    answer = collapse(PATCHY, :y => maximum; versus=:a, over=:b => maximum)
+    @test answer.missed == [(; a=1.0)]
+    @test [r.a for r in table(answer)] == [2.0]
+end
+
+@testset "printing an answer taken over a case with no result gives its reason" begin
+    answer = collapse(PATCHY, :y => maximum; versus=:a, over=:b => maximum)
+    @test occursin("no result at a = 1: there is none at 1 of the 3 values of b, the first at 2",
+                   sprint(show, MIME"text/plain"(), answer))
+end
+
+@testset "a variable of a steady sweep is taken over a swept parameter" begin
+    rows = table(profile(STUDY, WALL; at=FLOW => 0.2, over=POWER => maximum))
+    @test [r.value for r in rows] == last(STUDY.solutions[:, 1])[WALL]
+end
+
+@testset "the value required over a parameter is the one its worst value requires" begin
+    worst = only(table(required(STUDY, :rise; solve_for=POWER, over=FLOW => maximum)))
+    @test worst.value == minimum(r.value for r in RISE_LIMITED)
+end
+
+@testset "the band of a quantity taken over a parameter carries its uncertainty" begin
+    r = only(table(collapse(BANDED, :rise; versus=FLOW, over=POWER => maximum)))
+    @test r.upper / r.nominal ≈ 1.1 rtol = 5e-3
+end
+
+@testset "a transient taken over its time has the highest value each cell was saved at" begin
+    rows = table(profile(SCRAM, FACE; over=:time => maximum))
+    @test [r.value for r in rows] == maximum(stack(SCRAM[FACE]); dims=2)[:]
+end
+
+@testset "a run that stopped early has no value over its whole time" begin
+    @test isempty(table(profile(CUT, FACE; over=:time => maximum)))
+end
+
+@testset "a field taken over time has the highest value each cell was saved at" begin
+    rows = table(field(SCRAM, REACTOR.rods.fuel; over=:time => maximum))
+    @test [r.value for r in rows] == maximum(stack(vec.(SCRAM[MESH])); dims=2)[:]
+end
+
+@testset "a field over cases in which the solid's dimensions differ is an error" begin
+    thickness = only(filter(p -> string(p) == "thickness", parameters(LOOP)))
+    thick = sweep(LOOP, Pair[], thickness => [0.00127, 0.0020])
+    @test_throws "dimensions change" field(thick, LOOP.cell.fuel; over=thickness => maximum)
 end
 
 # required, on the plate.

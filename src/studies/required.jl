@@ -19,7 +19,7 @@ end
 
 """
     required(study, quantities...; solve_for, versus=nothing, equals=nothing, at=Pair[],
-             sigma=1.0, bound=:nominal) -> Required
+             over=Pair[], sigma=1.0, bound=:nominal) -> Required
     required(sol, quantities...; solve_for=:time, equals, kwargs...) -> Required
 
 The value of `solve_for` at which each quantity passes its limit, at every value of `versus`:
@@ -39,6 +39,7 @@ by straight lines between the solved cases. [`binding`](@ref) then keeps the lim
 - `equals`: the value to meet in place of the declared limits: a number, or
   `quantity => number` pairs
 - `at`: `parameter => value` pairs, at values that were solved
+- `over`: `parameter => reducer` pairs, as for [`collapse`](@ref)
 - `sigma`: how many standard deviations the band spans
 - `bound`: the curve followed to the limit: the `:nominal` one, or the `:conservative`,
   `:lower` or `:upper` edge of each quantity's band, as for [`collapse`](@ref)
@@ -73,9 +74,11 @@ function required(
     versus=nothing,
     equals=nothing,
     at=Pair[],
+    over=Pair[],
     sigma=1.0,
     bound=:nominal,
 )
+    s = _over(s, over)
     walk, fixed = _dimension(s, solve_for), _fixed(s, at)
     against = isnothing(versus) ? walk : _dimension(s, versus)
     isnothing(versus) || walk != against ||
@@ -295,6 +298,7 @@ end
 
 function Base.show(io::IO, ::MIME"text/plain", a::Required)
     print(io, "Required ", _label(a.study, a.solve_for).text)
+    isnothing(a.study.over) || print(io, ", ", _over_text(a.study))
     isempty(a.at) || print(io, " at ", _describe(a.study, a.at))
     foreach(r -> print(io, "\n  ", _sentence(a, r)), a.rows)
 end

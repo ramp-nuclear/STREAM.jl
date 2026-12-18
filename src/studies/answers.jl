@@ -41,7 +41,7 @@ struct Profile{S<:Sweep} <: AbstractAnswer
 end
 
 """
-    profile(study, quantities...; at=Pair[], along=nothing, sigma=1.0) -> Profile
+    profile(study, quantities...; at=Pair[], over=Pair[], along=nothing, sigma=1.0) -> Profile
     profile(sol, quantities...; kwargs...) -> Profile
 
 Quantities with one value per cell, in every case `at` selects, or in one solution.
@@ -59,6 +59,12 @@ Quantities with one value per cell, in every case `at` selects, or in one soluti
   such as `ssys.ch.T`, or a function of the solution
 - `at`: `parameter => value` pairs, at values that were solved. A parameter left out keeps
   every value
+- `over`: `parameter => reducer` pairs, each a parameter the answer is taken over in place of
+  showing its values. `over=:time => maximum` gives the highest value each cell reaches. The
+  reducer is a function of a cell's values in order of the parameter, such as `maximum` or
+  `last`, and its result counts as a value of the quantity. It sees the values solved, or the
+  times saved, and nothing between them. Where any of those has no result, neither has the
+  reduction, and the answer prints which it was
 - `along`: the cells' positions, such as
   [`cell_centers(ssys.ch)`](@ref STREAM.Utilities.cell_centers). By default the cells are
   numbered
@@ -67,7 +73,8 @@ Quantities with one value per cell, in every case `at` selects, or in one soluti
 # Returns
 A [`Profile`](@ref), with `cell` and `along` in each row.
 """
-function profile(s::Sweep, quantities...; at=Pair[], along=nothing, sigma=1.0)
+function profile(s::Sweep, quantities...; at=Pair[], over=Pair[], along=nothing, sigma=1.0)
+    s = _over(s, over)
     solved, missed = _cases(s, at)
     _check_distinct(quantities)
     rows = NamedTuple[
@@ -122,7 +129,8 @@ struct Collapsed{S<:Sweep} <: AbstractAnswer
 end
 
 """
-    collapse(study, quantities...; versus, at=Pair[], sigma=1.0, bound=:nominal) -> Collapsed
+    collapse(study, quantities...; versus, at=Pair[], over=Pair[], sigma=1.0,
+             bound=:nominal) -> Collapsed
     collapse(sol, quantities...; versus=:time, kwargs...) -> Collapsed
 
 One number per case: the smallest margin along a channel, say, against the power, or against
@@ -138,6 +146,8 @@ the time of a transient.
   `:wall => argmax => Label("Hottest cell")`, and is then not compared with the limit
 - `versus`: the parameter to show it against, or a tuple of two for a map
 - `at`: `parameter => value` pairs, at values that were solved
+- `over`: `parameter => reducer` pairs, as for [`profile`](@ref), taken cell by cell before the
+  quantity's own reducer
 - `sigma`: how many standard deviations the band spans
 - `bound`: the curve `value` holds. The `:nominal` one, the `:lower` or `:upper` edge of the
   uncertainty band, or the `:conservative` edge, the one nearer the quantity's limit. A
@@ -153,7 +163,10 @@ and `upper` bound the result of `minimum` and `maximum`, and not of a reducer su
   no band. Also for a steady solution in place of a study: it has no parameter to show it
   against
 """
-function collapse(s::Sweep, quantities...; versus, at=Pair[], sigma=1.0, bound=:nominal)
+function collapse(
+    s::Sweep, quantities...; versus, at=Pair[], over=Pair[], sigma=1.0, bound=:nominal,
+)
+    s = _over(s, over)
     solved, missed = _cases(s, at)
     specs, labels = _with_reducer.(Ref(s), quantities), _own_label.(quantities)
     _check_distinct(first.(specs))
@@ -237,7 +250,7 @@ struct Field{S<:Sweep,O} <: AbstractAnswer
 end
 
 """
-    field(study, solid, quantity=solid.T; at=Pair[], sigma=1.0) -> Field
+    field(study, solid, quantity=solid.T; at=Pair[], over=Pair[], sigma=1.0) -> Field
     field(sol, solid, quantity=solid.T; kwargs...) -> Field
 
 A quantity over the cells of a solid, in one case of a study, in one steady solution, or at
@@ -250,22 +263,25 @@ one time of a transient, on the solid's own geometry.
   as `ssys.cell.fuel`
 - `quantity`: as for [`profile`](@ref), with one value per cell of the solid
 - `at`: `parameter => value` pairs that leave one case
+- `over`: `parameter => reducer` pairs, as for [`profile`](@ref), over cases in which the solid
+  has the same dimensions
 - `sigma`: how many standard deviations the band spans
 
 # Returns
 A [`Field`](@ref), with the center of each cell in the columns `x` and `z`.
 
 # Throws
-- `ArgumentError`: when `at` leaves more than one case, or one with no result
+- `ArgumentError`: when `at` and `over` leave more than one case, or one with no result
 """
-function field(s::Sweep, solid, quantity=solid.T; at=Pair[], sigma=1.0)
+function field(s::Sweep, solid, quantity=solid.T; at=Pair[], over=Pair[], sigma=1.0)
+    s = _over(s, over)
     solved, missed = _cases(s, at)
     n = length(solved) + length(missed)
     n == 1 || throw(ArgumentError("a field shows one case, and at leaves $n"))
     isempty(solved) && throw(ArgumentError(
         "that case has no result: $(s.solutions[only(missed)].reason)"))
     I = only(solved)
-    outlines = cell_outlines(s.solutions[I], body(solid))
+    outlines = _outlines(s.solutions[I], body(solid))
     band = _read(s, I, quantity, sigma)
     length(band.nominal) == length(outlines) || throw(DimensionMismatch(
         "$(_fullname(quantity)) has $(length(band.nominal)) values for the " *
@@ -280,6 +296,20 @@ function field(s::Sweep, solid, quantity=solid.T; at=Pair[], sigma=1.0)
 end
 field(sol::Union{NonlinearSolution,ODESolution}, solid, quantity=solid.T; kwargs...) =
     field(_as_study(sol), solid, quantity; kwargs...)
+
+"""
+    _outlines(case, body) -> Vector
+
+The [`cell_outlines`](@ref) of a solid in a case, or the ones that all the cases of a reduction
+share.
+"""
+_outlines(sol, body) = cell_outlines(sol, body)
+function _outlines(cases::Vector, body)
+    shapes = unique(_outlines.(cases, Ref(body)))
+    length(shapes) == 1 || throw(ArgumentError(
+        "the solid's dimensions change between the cases of over, so they share no cells"))
+    return only(shapes)
+end
 
 """
     cell_outlines(sol, body) -> Vector
@@ -315,7 +345,11 @@ cell_axes(::Cylinder) = (Label("Radius", "mm", 1e3), Label("Along the cylinder",
 
 function Base.show(io::IO, ::MIME"text/plain", a::AbstractAnswer)
     print(io, nameof(typeof(a)), " of ", join(_fullname.(a.quantities), ", "))
+    isnothing(a.study.over) || print(io, ", ", _over_text(a.study))
     isempty(a.at) || print(io, " at ", _describe(a.study, a.at))
     print(io, ": $(length(a.rows)) rows")
     isempty(a.missed) || print(io, ", $(length(a.missed)) cases with no result left out")
+    isnothing(a.study.over) && return
+    _show_holes(io, a.study, filter(h -> Base.structdiff(h, (; reason="")) in a.missed,
+                                    holes(a.study)))
 end

@@ -37,8 +37,8 @@ using STREAM.Studies: Studies, AbstractAnswer, Collapsed, Field, Label, Profile,
     crossings, crossings!, holes!, issafe, legend!, legend_blocks, limit!, look, look!, shade!,
     study_theme, unmet!
 using STREAM.Studies: _as_given, _case_columns, _column, _describe, _dimension, _in_unit,
-    _label, _limit, _lookup, _number, _quantity, _result_label, _result_limit,
-    _same
+    _label, _limit, _lookup, _number, _over_text, _quantity, _reducer_text, _result_label,
+    _result_limit, _same
 
 include("look.jl")
 include("plot.jl")

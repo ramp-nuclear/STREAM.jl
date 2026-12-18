@@ -134,7 +134,7 @@ returned by [`sweep`](@ref) and by `merge` of several. It keeps each case's solu
 question can ask for anything a solution can be indexed by. Printing it lists the parameters,
 the outputs, the limits and the cases with no result.
 """
-struct Sweep{S,N,C<:AbstractArray{<:Any,N},O<:AbstractArray{<:Any,N}}
+struct Sweep{S,N,C<:AbstractArray{<:Any,N},O<:AbstractArray{<:Any,N},R}
     ssys::S
     parameters::Vector{Any}
     levels::Vector{Vector{Float64}}
@@ -143,7 +143,10 @@ struct Sweep{S,N,C<:AbstractArray{<:Any,N},O<:AbstractArray{<:Any,N}}
     banded::Bool
     limits::Vector{Pair}
     labels::Vector{Pair}
+    over::R  # the Reduction that made it, in an answer asked with `over`, or nothing
 end
+Sweep(ssys, parameters, levels, solutions, outputs, banded, limits, labels) =
+    Sweep(ssys, parameters, levels, solutions, outputs, banded, limits, labels, nothing)
 
 """
     _as_study(sol) -> Sweep
@@ -494,7 +497,8 @@ function _dimension(s::Sweep, parameter)
     isnothing(d) || return d
     swept = isempty(s.parameters) ? "nothing is swept" :
             "the sweep has " * join(_fullname.(s.parameters), ", ")
-    throw(ArgumentError("$(_fullname(parameter)) is not swept; $swept"))
+    reduced = isnothing(s.over) ? "" : " after $(_over_text(s))"
+    throw(ArgumentError("$(_fullname(parameter)) is not swept; $swept$reduced"))
 end
 
 """
@@ -524,6 +528,72 @@ function _cases(s::Sweep, at)
 end
 
 """
+    Reduction
+
+How a study came from another, `study`, with the parameter `axis` reduced away: `reducer` takes
+the values along it to one, and `cases[I]` are the indices in `study` of those that case `I`
+is made of.
+"""
+struct Reduction{S<:Sweep,F,C}
+    study::S
+    axis::Any
+    reducer::F
+    cases::C
+end
+
+"""
+    _over(study, axis => reducer) -> Sweep
+    _over(study, pairs) -> Sweep
+
+`study` with one parameter less, or with each of the `pairs` taken in turn. A quantity in one
+of its cases is, cell by cell, the `reducer` of its values along `axis`. A case is a hole when
+any of those it is made of is.
+"""
+_over(s::Sweep, pairs) = foldl(_over, pairs; init=s)
+function _over(s::Sweep, (axis, reducer)::Pair)
+    d, label = _dimension(s, axis), _label(s, axis)
+    rest = setdiff(1:ndims(s.solutions), d)
+    cases = eachslice(CartesianIndices(s.solutions); dims=Tuple(rest))
+    solutions = map(cases) do along
+        missed = findall(I -> _ishole(s, I), along)
+        isempty(missed) && return [s.solutions[I] for I in along]
+        k = first(missed)
+        return Hole("there is none at $(length(missed)) of the $(length(along)) values of " *
+                    "$(label.text), the first at " *
+                    "$(_in_unit(label, s.levels[d][k]; given=true)): " *
+                    s.solutions[along[k]].reason, nothing)
+    end
+    return Sweep(s.ssys, s.parameters[rest], s.levels[rest], solutions,
+                 map(Returns(nothing), cases), s.banded, s.limits, s.labels,
+                 Reduction(s, axis, reducer, cases))
+end
+
+"""
+    _over_text(study) -> String
+
+What a study was reduced over, in words, such as `max over Time`, or nothing.
+"""
+_over_text(s::Sweep) = isnothing(s.over) ? "" : _over_text(s.over)
+function _over_text((; study, axis, reducer)::Reduction)
+    name = _reducer_text(reducer)
+    text = (isempty(name) ? "reduced " : name) * "over " * _label(study, axis).text
+    return join(filter(!isempty, [_over_text(study), text]), ", ")
+end
+
+"""
+    _reducer_text(reducer) -> String
+
+The name of a reducer as it goes in front of a quantity, as `"max "`. An anonymous function has
+none.
+"""
+function _reducer_text(f)
+    f === identity && return ""
+    f === minimum && return "min "
+    f === maximum && return "max "
+    return startswith(string(nameof(f)), '#') ? "" : "$(nameof(f)) "
+end
+
+"""
     _read(study, I, quantity, sigma) -> NamedTuple
 
 A quantity in the solved case `I`: its `nominal` value, the `lower` and `upper` edges of its
@@ -531,7 +601,8 @@ band, and `inner_lower` and `inner_upper`, the edges of the systematic part alon
 the systematic part plus `sigma` standard deviations, and closes onto the nominal value for a
 quantity with no uncertainty.
 """
-function _read(s::Sweep, I, q::Symbol, sigma)
+_read(s::Sweep, I, q, sigma) = _read(s.over, s, I, q, sigma)
+function _read(::Nothing, s, I, q::Symbol, sigma)
     isnothing(s.outputs[I]) && throw(ArgumentError(
         "there is no output $q: outputs come from the output keyword of sweep"))
     haskey(s.outputs[I], q) || throw(ArgumentError(
@@ -540,8 +611,22 @@ function _read(s::Sweep, I, q::Symbol, sigma)
     s.banded || return _exact(out)
     return _band(out.nominal, out.sys, sigma .* out.stat)
 end
-_read(s::Sweep, I, q::Function, _) = _exact(q(s.solutions[I]))
-_read(s::Sweep, I, q, _) = _exact(s.solutions[I][q])
+_read(::Nothing, s, I, q::Function, _) = _exact(q(s.solutions[I]))
+_read(::Nothing, s, I, q, _) = _exact(s.solutions[I][q])
+function _read((; study, reducer, cases)::Reduction, _, I, q, sigma)
+    bands = [_read(study, J, q, sigma) for J in cases[I]]
+    return NamedTuple(edge => _each(reducer, getproperty.(bands, edge))
+                      for edge in keys(first(bands)))
+end
+
+"""
+    _each(reducer, values) -> value
+
+The `reducer` of each element over a list of arrays of one shape, or of a list of numbers.
+"""
+_each(reducer, values::AbstractVector{<:Number}) = reducer(values)
+_each(reducer, values) =
+    map(reducer, eachslice(stack(values); dims=Tuple(1:ndims(first(values)))))
 
 _exact(v) = _band(v, zero(v), zero(v))
 _band(v, systematic, random) =
@@ -560,9 +645,19 @@ function Base.show(io::IO, ::MIME"text/plain", s::Sweep)
                                s.banded ? ", with uncertainty" : "")
     isempty(s.limits) ||
         print(io, "\n  limits: ", join(("$(_fullname(q)) $l" for (q, l) in s.limits), ", "))
+    _show_holes(io, s, missed)
+end
+
+"""
+    _show_holes(io, study, missed)
+
+Print the reason of each of the `missed` cases, up to eight, on a line of its own.
+"""
+function _show_holes(io, s, missed)
     for h in first(missed, 8)
         at = [p => h[_column(p)] for p in s.parameters]
-        print(io, "\n  no result at ", _describe(s, at), ": ", h.reason)
+        place = isempty(at) ? "" : " at " * _describe(s, at)
+        print(io, "\n  no result$place: ", h.reason)
     end
     length(missed) > 8 && print(io, "\n  and at $(length(missed) - 8) more")
 end
