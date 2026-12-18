@@ -7,6 +7,8 @@ gives its rows.
 """
 abstract type AbstractAnswer end
 
+# A method of UQ's `table`, which gives the rows of an uncertainty result, so that one `table`
+# reads every result in STREAM. Studies exports that same function.
 """
     table(answer) -> Vector{<:NamedTuple}
 

@@ -1,8 +1,9 @@
 """
     DrawnMap
 
-The filled contours of a `Collapsed` over two parameters in one axis, `body`, and the grid
-they are drawn on, in the units of the axes and of `value`.
+What [`_draw_map!`](@ref) drew in one axis for a `Collapsed` over two parameters: the filled
+contours, `body`, and the grid they are drawn on, `z` at the points `x` by `y`, in the units of
+the axes and of the `value` label. A case with no result is `NaN` in `z`.
 """
 struct DrawnMap{A<:AbstractAnswer} <: Drawn
     answer::A
@@ -18,8 +19,8 @@ end
 """
     DrawnField
 
-The cells of a `Field` in one axis, `body`, with their `shapes` in the units of the axes and
-the indices of those past the limit, `unsafe`.
+What `plot!` drew in one axis for a `Field`: the cells, `body`, with their `shapes` in the
+units of the axes and the indices of those past the limit, `unsafe`.
 """
 struct DrawnField{A<:AbstractAnswer} <: Drawn
     answer::A
@@ -31,6 +32,18 @@ struct DrawnField{A<:AbstractAnswer} <: Drawn
     notes::Vector{Pair{Any,String}}
 end
 
+"""
+    _draw_map!(ax, answer, rows; contour) -> DrawnMap
+
+The body of a map: the filled contours of the one quantity of a `Collapsed` over the grid of
+its two `versus` parameters. The levels span the values of every panel, so that panels share
+their colors. An infinite value is drawn as a finite one past both the finite values and the
+limit.
+
+# Throws
+- `ArgumentError`: for more than one quantity, fewer than two values of either parameter, more
+  than one case at a point of the grid, or no finite value
+"""
 function _draw_map!(ax, a, rows; contour=true)
     s = a.study
     length(a.quantities) == 1 ||
@@ -46,18 +59,12 @@ function _draw_map!(ax, a, rows; contour=true)
     value = _value_label(a)
     at = Dict(Tuple(r[c] for c in columns) => r.value * value.scale for r in rows)
     z = [get(at, (i, j), NaN) for i in across, j in up]
+    # From every panel's rows, `a.rows`, so that the panels share their colors.
     finite = filter(isfinite, getproperty.(a.rows, :value)) .* value.scale
     isempty(finite) && throw(ArgumentError("there is nothing to draw: no value is finite"))
     layer = _body_layer(:contour, contour)
-    (; levels) = layer
-    if levels isa Integer
-        # From every panel's rows, so that the panels share their colors. A level's top is not
-        # in it, so the last one ends just past the highest value.
-        low, high = extrema(finite)
-        levels = range(low, low == high ? low + 1 : nextfloat(Float32(high)); length=levels + 1)
-    end
+    levels = _contour_levels(layer.levels, finite)
     X, Y = across .* x.scale, up .* y.scale
-    # An infinite value is drawn past both the finite ones and the limit.
     limit = _drawn_limit(a, _column(only(a.quantities)))
     low, high = extrema(isnothing(limit) ? finite : [finite; limit.value * value.scale])
     z = clamp.(z, low - (high - low) - 1, high + (high - low) + 1)
@@ -67,6 +74,11 @@ function _draw_map!(ax, a, rows; contour=true)
     return DrawnMap(a, rows, X, Y, z, value, body, Pair{Any,String}[])
 end
 
+"""
+    _draw!(ax, answer::Field, rows, col; cells) -> DrawnField
+
+The body of a field: each cell of the solid as a polygon, colored by its value.
+"""
 function _draw!(ax, a::Field, rows, _; cells=true)
     x, z = _axes(a)
     value = _value_label(a)
@@ -80,6 +92,19 @@ function _draw!(ax, a::Field, rows, _; cells=true)
 end
 
 """
+    _contour_levels(levels, values) -> levels
+
+The levels of a map's contours: those the `contour` layer gives, or for a number `n` of them,
+`n` of equal width from the lowest of `values` to the highest.
+"""
+_contour_levels(levels, _) = levels
+function _contour_levels(n::Integer, values)
+    low, high = extrema(values)
+    # A level's top is not in it, so the last one ends just past the highest value.
+    return range(low, low == high ? low + 1 : nextfloat(Float32(high)); length=n + 1)
+end
+
+"""
     _body_layer(name, given) -> NamedTuple
 
 As [`_layer`](@ref), for the body of a map or a field, which cannot be left out.
@@ -87,6 +112,11 @@ As [`_layer`](@ref), for the body of a map or a field, which cannot be left out.
 _body_layer(name, given) = @something _layer(name, given) throw(ArgumentError(
     "$name is the body of the figure: it takes changes, not false"))
 
+"""
+    _surface_limit(drawn) -> Limit or nothing
+
+The limit of the one quantity of a map or a field.
+"""
 _surface_limit(d::Union{DrawnMap,DrawnField}) =
     _drawn_limit(d.answer, _column(only(d.answer.quantities)))
 
@@ -107,6 +137,7 @@ function _note_limit!(d, layer)
     _note!(d, LineElement(; color, linestyle, linewidth), text * beyond)
 end
 
+# The contour at the limit, where the map passes it. The legend says when it does not.
 function Studies.limit!(ax, d::DrawnMap; given...)
     layer = _layer(:limit, values(given))
     (; color, linestyle, linewidth) = layer
@@ -119,6 +150,7 @@ function Studies.limit!(ax, d::DrawnMap; given...)
         contour!(ax, d.x, d.y, d.z; levels=[target], color, linestyle, linewidth)
 end
 
+# The outline of the cells past the limit.
 function Studies.limit!(ax, d::DrawnField; given...)
     layer = _layer(:limit, values(given))
     (; color, linestyle, linewidth) = layer
@@ -145,6 +177,7 @@ function _boundary(outlines)
     return [point for e in edges if times[e] == 1 for point in e]
 end
 
+# The part of the map past the limit.
 function Studies.shade!(ax, d::DrawnMap; given...)
     layer = _layer(:shade, values(given))
     limit = _surface_limit(d)
@@ -157,18 +190,26 @@ function Studies.shade!(ax, d::DrawnMap; given...)
     Makie.calculate_contourf_polys!(shapes, Float64[], d.x, d.y, d.z, [from], [to])
     _shade_shapes!(ax, d, shapes, layer)
 end
+# The cells past the limit.
 function Studies.shade!(ax, d::DrawnField; given...)
     layer = _layer(:shade, values(given))
     isnothing(_surface_limit(d)) && _nothing_to_shade()
     _shade_shapes!(ax, d, d.shapes[d.unsafe], layer)
 end
 
+"""
+    _shade_shapes!(ax, drawn, shapes, layer)
+
+Fill `shapes` with the shading of `layer`, and note it in the legend, unless there are none.
+"""
 function _shade_shapes!(ax, d, shapes, layer)
     isempty(shapes) && return
     poly!(ax, shapes; color=_hatch(layer))
     _note!(d, PolyElement(; color=_hatch(layer)), "unsafe")
 end
 
+# A ground behind every cell of the grid with a case with no result at a corner, since
+# `contourf!` leaves those cells blank, and with `marker`, a mark on each such case.
 function Studies.holes!(ax, d::DrawnMap; given...)
     (; color, marker, markersize) = _layer(:holes, values(given))
     missed = [Point2f(d.x[I[1]], d.y[I[2]]) for I in findall(isnan, d.z)]
@@ -180,4 +221,5 @@ function Studies.holes!(ax, d::DrawnMap; given...)
     isnothing(marker) || scatter!(ax, missed; marker, markersize, color=look().ink)
     _note!(d, PolyElement(; color), "no result")
 end
+# A line crosses a hole by its bridge instead. The keywords are still checked.
 Studies.holes!(_, ::Drawn; given...) = (_layer(:holes, values(given)); nothing)
