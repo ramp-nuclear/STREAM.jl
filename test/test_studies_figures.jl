@@ -35,6 +35,9 @@ else
     const DRY = given_sweep((p, f) -> p / (4500 * f) > 25 ? "too hot" : plate(p, f), POWERS,
                             FLOWS; limits=LIMITS, labels=LABELS)
 
+    # The case at 30 kW and 0.2 kg/s alone, as a sweep with nothing swept.
+    const ONE = given_sweep(() -> plate(3.0e4, 0.2); limits=LIMITS, labels=LABELS)
+
     const BY_POWER = collapse(GIVEN, :rise; versus=:power)
     const MAP = collapse(GIVEN, :rise; versus=(:power, :flow))
     const ALLOWED = required(GIVEN, :rise, :wall; solve_for=:power, versus=:flow)
@@ -108,6 +111,7 @@ else
     # Every answer can be drawn.
     @testset "a $name is drawn, shading included" for (name, answer) in (
         ("profile", profile(GIVEN, :wall; at=[:flow => 0.3])),
+        ("profile of one case", profile(ONE, :wall)),
         ("curve", BY_POWER),
         ("map", MAP),
         ("map with holes", collapse(DRY, :rise; versus=(:power, :flow))),
@@ -116,6 +120,11 @@ else
         ("field", CELLS),
     )
         @test !allequal(Makie.colorbuffer(Makie.plot(answer; shade=true)))
+    end
+
+    @testset "a profile of one case with no limit or label is drawn" begin
+        bare = given_sweep(() -> plate(3.0e4, 0.2))
+        @test !allequal(Makie.colorbuffer(Makie.plot(profile(bare, :wall))))
     end
 
     @testset "an answer with nothing to draw is an error that says so" begin

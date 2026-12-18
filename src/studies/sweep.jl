@@ -146,6 +146,15 @@ struct Sweep{S,N,C<:AbstractArray{<:Any,N},O<:AbstractArray{<:Any,N}}
 end
 
 """
+    _as_study(sol) -> Sweep
+
+A steady solution as a [`Sweep`](@ref) of one case, with nothing swept and no outputs, limits
+or labels.
+"""
+_as_study(sol) =
+    Sweep(nothing, Any[], Vector{Float64}[], fill(sol), fill(nothing), false, Pair[], Pair[])
+
+"""
     sweep(ssys, op, parameter => values...; output=nothing, check=Returns(nothing),
           uncertainties=(), limits=Pair[], labels=Pair[], solver=nothing, kwargs...) -> Sweep
 
@@ -340,8 +349,8 @@ the systematic part plus `sigma` standard deviations, and closes onto the nomina
 quantity with no uncertainty.
 """
 function _read(s::Sweep, I, q::Symbol, sigma)
-    isnothing(s.outputs[I]) &&
-        throw(ArgumentError("the sweep has no output $q: it was run without output"))
+    isnothing(s.outputs[I]) && throw(ArgumentError(
+        "there is no output $q: outputs come from the output keyword of sweep"))
     haskey(s.outputs[I], q) || throw(ArgumentError(
         "the sweep has no output $q; it has $(join(keys(s.outputs[I]), ", "))"))
     out = s.outputs[I][q]

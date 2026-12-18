@@ -42,11 +42,15 @@ end
 
 """
     profile(study, quantities...; at=Pair[], along=nothing, sigma=1.0) -> Profile
+    profile(sol, quantities...; along=nothing) -> Profile
 
-Quantities with one value per cell, in every case `at` selects.
+Quantities with one value per cell, in every case `at` selects, or in one steady solution.
 
 # Arguments
 - `study`: a [`Sweep`](@ref)
+- `sol`: a steady solution, such as one from [`solve_steady`](@ref STREAM.solve_steady). It
+  has no outputs, limits or labels: a [`sweep`](@ref) with nothing swept gives one case with
+  them
 - `quantities`: each a key of the sweep's outputs, a variable a solution can be indexed by,
   such as `ssys.ch.T`, or a function of the solution
 - `at`: `parameter => value` pairs, at values that were solved. A parameter left out keeps
@@ -70,6 +74,8 @@ function profile(s::Sweep, quantities...; at=Pair[], along=nothing, sigma=1.0)
     return Profile(s, rows, collect(Any, quantities), _pairs(at),
                    NamedTuple[_case(s, I) for I in missed], float(sigma))
 end
+profile(sol::NonlinearSolution, quantities...; along=nothing) =
+    profile(_as_study(sol), quantities...; along)
 
 """
     _check_distinct(quantities)
@@ -137,7 +143,7 @@ and `upper` bound the result of `minimum` and `maximum`, and not of a reducer su
 
 # Throws
 - `ArgumentError`: for a quantity with neither a reducer nor a limit, or a `bound` on one with
-  no band
+  no band. Also for a solution in place of a study, which has no parameter to show it against
 """
 function collapse(s::Sweep, quantities...; versus, at=Pair[], sigma=1.0, bound=:nominal)
     solved, missed = _cases(s, at)
@@ -155,6 +161,9 @@ function collapse(s::Sweep, quantities...; versus, at=Pair[], sigma=1.0, bound=:
                      NamedTuple[_case(s, I) for I in missed], bound,
                      float(sigma))
 end
+
+collapse(::NonlinearSolution, _...; _...) = throw(ArgumentError(
+    "collapse needs a swept parameter to show a quantity against: ask it of a sweep"))
 
 function _reduce(reducer, band, edge)
     reduced = map(reducer, band)
@@ -219,11 +228,14 @@ end
 
 """
     field(study, solid, quantity=solid.T; at=Pair[], sigma=1.0) -> Field
+    field(sol, solid, quantity=solid.T) -> Field
 
-A quantity over the cells of a solid, in one case, on the solid's own geometry.
+A quantity over the cells of a solid, in one case of a study or in one steady solution, on the
+solid's own geometry.
 
 # Arguments
 - `study`: a [`Sweep`](@ref)
+- `sol`: a steady solution, as for [`profile`](@ref)
 - `solid`: a [`HeatDiffusion`](@ref STREAM.Components.HeatDiffusion) of the swept system, such
   as `ssys.cell.fuel`
 - `quantity`: as for [`profile`](@ref), with one value per cell of the solid
@@ -256,6 +268,7 @@ function field(s::Sweep, solid, quantity=solid.T; at=Pair[], sigma=1.0)
     return Field(s, rows, Any[quantity], _pairs(at), NamedTuple[], outlines,
                  cell_axes(body(solid)))
 end
+field(sol::NonlinearSolution, solid, quantity=solid.T) = field(_as_study(sol), solid, quantity)
 
 """
     cell_outlines(sol, body) -> Vector

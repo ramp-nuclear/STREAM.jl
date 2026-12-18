@@ -91,7 +91,7 @@ the outputs of the case at those parameter values, as a `NamedTuple`, or a `Stri
 the case has no result. The parameters are `Symbol`s, so the answers' columns are their names.
 """
 function given_sweep(outputs, axes::Pair...; limits=Pair[], labels=Pair[])
-    levels = [sort(collect(Float64, last(a))) for a in axes]
+    levels = Vector{Float64}[sort(collect(Float64, last(a))) for a in axes]
     given = map(values -> outputs(values...), Iterators.product(levels...))
     solutions = [g isa String ? STREAM.Studies.Hole(g, nothing) : :given for g in given]
     results = [g isa String ? nothing : g for g in given]

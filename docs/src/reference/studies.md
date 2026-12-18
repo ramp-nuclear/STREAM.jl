@@ -36,6 +36,7 @@ limit declared in it. A quantity with no limit takes a reducer, as in `q => maxi
 | only the limit that is met first | `binding(answer)`, of a `required` | [A parameter study](../tutorials/10_parameter_study.md) |
 | where a quantity reaches a value that is not a limit | `required(study, q => last; solve_for=p, versus=r, equals=60.0)` | [Ask your own question of a study](../howto/study_questions.md) |
 | a temperature over the fuel | `field(study, sys.cell.fuel; at=[p => 6.0e4, r => 0.3])` | [Show a temperature over the fuel](../howto/study_fields.md) |
+| the same of one solution, with no study | `field(sol, sys.cell.fuel)`, `profile(sol, channel.T)` | [Show a temperature over the fuel](../howto/study_fields.md) |
 | a margin with its uncertainty, or its conservative edge | `uncertainties` in the sweep, then `bound=:conservative` | [Judge a study on its uncertainty](../howto/study_uncertainty.md) |
 | the cases with no result, and why | `holes(study)` | [Find out why a case has no result](../howto/study_holes.md) |
 | the numbers behind any answer | `DataFrame(table(answer))` | [A parameter study](../tutorials/10_parameter_study.md) |

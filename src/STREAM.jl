@@ -518,7 +518,7 @@ loaded or not, and a call without it is a `MethodError`.
 """
 module Studies
 using ModelingToolkit: Symbolics, unknowns
-using OrdinaryDiffEq.SciMLBase: successful_retcode
+using OrdinaryDiffEq.SciMLBase: NonlinearSolution, successful_retcode
 using Statistics: mean
 using SymbolicIndexingInterface: is_parameter
 using ..Components: Slab, Cylinder, body

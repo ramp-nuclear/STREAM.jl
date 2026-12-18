@@ -168,6 +168,11 @@ end
     ("a value that was not solved", "its values are",
      () -> profile(STUDY, WALL; at=[FLOW => 0.25])),
     ("an output the sweep has not", "no output", () -> profile(STUDY, :osv)),
+    ("an output of a solution", "no output", () -> profile(ALONE, :rise)),
+    ("collapsing a solution", "needs a swept parameter",
+     () -> collapse(ALONE, WALL => maximum; versus=POWER)),
+    ("requiring of a solution", "needs a swept parameter",
+     () -> required(ALONE, WALL => maximum; solve_for=POWER, equals=90.0)),
     ("sweeping a variable", "is not a parameter",
      () -> sweep(LOOP, Pair[], LOOP.cell.ch.T_out => [1.0])),
 )
@@ -185,6 +190,14 @@ end
 @testset "a profile numbers its cells when no positions are given" begin
     rows = table(profile(STUDY, WALL; at=[POWER => 3.0e4, FLOW => 0.2]))
     @test [r.along for r in rows] == 1:4
+end
+
+@testset "a profile of a solution holds its values, cell by cell" begin
+    @test [r.value for r in table(profile(ALONE, WALL))] == ALONE[WALL]
+end
+
+@testset "a row of a solution's profile carries no parameter values" begin
+    @test !haskey(first(table(profile(ALONE, WALL))), :cell_fuel_power)
 end
 
 @testset "a row of an answer carries its case's parameter values" begin
@@ -235,6 +248,10 @@ end
     rows = table(field(STUDY, LOOP.cell.fuel; at=[POWER => 2.0e4, FLOW => 0.3]))
     @test [r.value for r in rows] == vec(solve_steady(LOOP, [POWER => 2.0e4, FLOW => 0.3])[
         LOOP.cell.fuel.T])
+end
+
+@testset "field of a solution gives the solid's value in each cell" begin
+    @test [r.value for r in table(field(ALONE, LOOP.cell.fuel))] == vec(ALONE[LOOP.cell.fuel.T])
 end
 
 @testset "field places each value at the center of its cell" begin

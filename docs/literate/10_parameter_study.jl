@@ -169,4 +169,4 @@ T_hot = maximum(sol[channel.T_wall_left])
 # - [Find out why a case has no result](../howto/study_holes.md) lists the cases that failed,
 #   and says what the answers do about them.
 # - [Show a temperature over the fuel](../howto/study_fields.md) draws a quantity on the
-#   plate's own cells.
+#   plate's own cells, for one case of a study or for one solution.

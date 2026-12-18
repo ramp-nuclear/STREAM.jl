@@ -10,7 +10,7 @@ in [Scan a design parameter](design_knobs.md):
 using STREAM
 using STREAM.Components: Pump, HeatExchanger, HeatDiffusion, Slab, ChannelAndContacts
 using STREAM.Assemblies: inseries, symmetric_plate
-using STREAM.Studies: sweep, collapse, required, table, at_most, Label
+using STREAM.Studies: sweep, profile, collapse, required, table, at_most, Label
 using STREAM.Utilities: cosine_shape
 using ModelingToolkit: @named, mtkcompile
 using CairoMakie
@@ -153,6 +153,13 @@ A solve at one of the powers found above checks it:
 row = first(table(sixty))
 sol = solve_steady(sys, [channel.inlet.ṁ => 0.6, gap => row.gap, power => row.value])
 @assert isapprox(last(sol[channel.T]), 60.0; atol=0.5)
+```
+
+[`profile`](@ref STREAM.Studies.profile) answers on that one solution too. A solution carries no
+labels, so the axis is named by the variable:
+
+```@example questions
+plot(profile(sol, channel.T))
 ```
 
 The [Studies reference](../reference/studies.md) lists every question a study answers and every

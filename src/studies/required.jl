@@ -61,7 +61,8 @@ whose value is not finite, is left out of the curve.
 
 # Throws
 - `ArgumentError`: for a quantity with neither a reducer nor a limit, one with no limit, or a
-  label of its own, and no `equals`, or an `at` that fixes `solve_for` or `versus`
+  label of its own, and no `equals`, or an `at` that fixes `solve_for` or `versus`. Also for a
+  solution in place of a study, which has no parameter to solve for
 """
 function required(
     s::Sweep,
@@ -92,6 +93,9 @@ function required(
     return Required(s, rows, collect(Any, first.(specs)), collect(Any, labels), solve_for,
                     versus, _pairs(at), bound, float(sigma))
 end
+
+required(::NonlinearSolution, _...; _...) = throw(ArgumentError(
+    "required needs a swept parameter to solve for: ask it of a sweep"))
 
 """
     _target(quantity, limit, equals) -> Float64
