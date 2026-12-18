@@ -62,7 +62,7 @@ function _draw_map!(ax, a, rows; contour=true)
     # From every panel's rows, `a.rows`, so that the panels share their colors.
     finite = filter(isfinite, getproperty.(a.rows, :value)) .* value.scale
     isempty(finite) && throw(ArgumentError("there is nothing to draw: no value is finite"))
-    layer = _body_layer(:contour, contour)
+    layer = _body_layer(:contour, contour, _scale(ax))
     levels = _contour_levels(layer.levels, finite)
     X, Y = across .* x.scale, up .* y.scale
     limit = _drawn_limit(a, _column(only(a.quantities)))
@@ -87,7 +87,7 @@ function _draw!(ax, a::Field, rows, _; cells=true)
     limit = _limit(a.study, only(a.quantities))
     unsafe = isnothing(limit) ? Int[] : findall(r -> !issafe(limit, r.value), rows)
     body = poly!(ax, shapes; color=getproperty.(rows, :value) .* value.scale,
-                 colormap=look().ramp, _body_layer(:cells, cells)...)
+                 colormap=look().ramp, _body_layer(:cells, cells, _scale(ax))...)
     return DrawnField(a, rows, shapes, unsafe, value, body, Pair{Any,String}[])
 end
 
@@ -105,11 +105,11 @@ function _contour_levels(n::Integer, values)
 end
 
 """
-    _body_layer(name, given) -> NamedTuple
+    _body_layer(name, given, scale) -> NamedTuple
 
 As [`_layer`](@ref), for the body of a map or a field, which cannot be left out.
 """
-_body_layer(name, given) = @something _layer(name, given) throw(ArgumentError(
+_body_layer(name, given, scale) = @something _layer(name, given, scale) throw(ArgumentError(
     "$name is the body of the figure: it takes changes, not false"))
 
 """
@@ -139,7 +139,7 @@ end
 
 # The contour at the limit, where the map passes it. The legend says when it does not.
 function Studies.limit!(ax, d::DrawnMap; given...)
-    layer = _layer(:limit, values(given))
+    layer = _layer(:limit, values(given), _scale(ax))
     (; color, linestyle, linewidth) = layer
     limit = _surface_limit(d)
     isnothing(limit) && return
@@ -152,7 +152,7 @@ end
 
 # The outline of the cells past the limit.
 function Studies.limit!(ax, d::DrawnField; given...)
-    layer = _layer(:limit, values(given))
+    layer = _layer(:limit, values(given), _scale(ax))
     (; color, linestyle, linewidth) = layer
     isnothing(_surface_limit(d)) && return
     _note_limit!(d, layer)
@@ -179,7 +179,7 @@ end
 
 # The part of the map past the limit.
 function Studies.shade!(ax, d::DrawnMap; given...)
-    layer = _layer(:shade, values(given))
+    layer = _layer(:shade, values(given), _scale(ax))
     limit = _surface_limit(d)
     isnothing(limit) && _nothing_to_shade()
     target = limit.value * d.value.scale
@@ -192,7 +192,7 @@ function Studies.shade!(ax, d::DrawnMap; given...)
 end
 # The cells past the limit.
 function Studies.shade!(ax, d::DrawnField; given...)
-    layer = _layer(:shade, values(given))
+    layer = _layer(:shade, values(given), _scale(ax))
     isnothing(_surface_limit(d)) && _nothing_to_shade()
     _shade_shapes!(ax, d, d.shapes[d.unsafe], layer)
 end
@@ -211,7 +211,7 @@ end
 # A ground behind every cell of the grid with a case with no result at a corner, since
 # `contourf!` leaves those cells blank, and with `marker`, a mark on each such case.
 function Studies.holes!(ax, d::DrawnMap; given...)
-    (; color, marker, markersize) = _layer(:holes, values(given))
+    (; color, marker, markersize) = _layer(:holes, values(given), _scale(ax))
     missed = [Point2f(d.x[I[1]], d.y[I[2]]) for I in findall(isnan, d.z)]
     isempty(missed) && return
     blank = [Rect2f(d.x[i], d.y[j], d.x[i + 1] - d.x[i], d.y[j + 1] - d.y[j])
@@ -222,4 +222,4 @@ function Studies.holes!(ax, d::DrawnMap; given...)
     _note!(d, PolyElement(; color), "no result")
 end
 # A line crosses a hole by its bridge instead. The keywords are still checked.
-Studies.holes!(_, ::Drawn; given...) = (_layer(:holes, values(given)); nothing)
+Studies.holes!(ax, ::Drawn; given...) = (_layer(:holes, values(given), _scale(ax)); nothing)

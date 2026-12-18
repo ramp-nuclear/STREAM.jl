@@ -24,7 +24,9 @@ one there, so `look!(; shade=(; alpha=0.15))` keeps the rest of the shading.
   `field`, and of each `panel` of several. A figure grows to fit its axes and its keys; when
   it is given a size of its own, the axes keep this shape inside it
 - `figure`, `axis`: attributes for every Makie `Figure` and `Axis`. The `fontsize` of `figure`
-  sets the size of all the text
+  sets the size of all the text. The widths, sizes and gaps of the layers are those of a figure
+  with text of 13, and grow or shrink with its `fontsize`, so that a figure with smaller text
+  is the same figure made smaller
 - `lines`, `bridge`, `band`, `limit`, `shade`, `crossing`, `unmet`, `holes`, `contour`, `cells`,
   `colorbar`, `legend`: the layers of `plot(answer)`, each with the keywords it takes
 
@@ -121,10 +123,10 @@ nothing on any other figure, where the `bridge` layer of `plot` crosses such a c
 function holes! end
 
 """
-    legend!(position, blocks; kwargs...)
+    legend!(position, blocks; kwargs...) -> Legend or nothing
 
-A Makie `Legend` of the [`legend_blocks`](@ref) at a grid position, such as `fig[1, 2]`.
-`kwargs` go to `Legend`.
+A Makie `Legend` of the [`legend_blocks`](@ref) at a grid position, such as `fig[1, 2]`, or
+nothing for no blocks. `kwargs` go to `Legend`.
 """
 function legend! end
 

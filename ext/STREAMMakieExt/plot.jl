@@ -13,9 +13,10 @@ against two, and the solid's own cells for a [`Field`](@ref STREAM.Studies.Field
 - `figure`, `axis`: attributes for Makie's `Figure` and `Axis`, which replace what the answer
   would write: `axis=(; title="Margin", yscale=log10)`. The figure is as large as its axes, of
   the look's `size`, and its keys need; `figure=(; size)` fixes it, and the axes then keep
-  their shape inside it
+  their shape inside it. Its `fontsize` sizes the text, and the look's widths and marks with it
 - `layers`: one keyword for each thing drawn. It takes `false` to leave the layer out, `true`
-  to draw it as [`look`](@ref STREAM.Studies.look) says, or a `NamedTuple` of changes to that
+  to draw it as [`look`](@ref STREAM.Studies.look) says, or a `NamedTuple` of changes to that.
+  A width or a size given here is drawn as given, whatever the size of the text
 
 | layer | without asking | what it draws |
 |:--|:--|:--|
@@ -71,7 +72,9 @@ function Makie.plot(
             _add!(holes!, ax, d, holes)
             return d
         end
-        _keys!(fig, drawn, _layer(:colorbar, colorbar), _layer(:legend, legend))
+        scale = _scale(fig.scene)
+        _keys!(fig, drawn, _layer(:colorbar, colorbar, scale),
+               _layer(:legend, legend, scale))
         isnothing(col) || isempty(_subtitle(a)) || Makie.Label(
             fig[0, 1:length(axes)], _subtitle(a); color=look().ink)
         haskey(given, :size) || resize_to_layout!(fig)
@@ -361,7 +364,8 @@ _bound(a::Union{Collapsed,Required}) =
     _keys!(fig, drawn, colorbar, legend)
 
 Add the color bar and the legend of the panels `drawn` to a figure. A map or a field has its
-color bar at the right and its legend under the axes.
+color bar at the right and its legend under the axes. A legend under the axes stacks its
+blocks, each in as many columns as fit the width of the figure, as [`_wrap!`](@ref) finds.
 """
 function _keys!(fig, drawn, colorbar, legend)
     n = length(drawn)
@@ -377,17 +381,43 @@ function _keys!(fig, drawn, colorbar, legend)
         "a legend's position is :right, :bottom, or inside the axis :lt, :lb, :rt or :rb, " *
         "not :$position"))
     blocks, rest = legend_blocks(drawn...), Base.structdiff(legend, (; position))
+    isempty(blocks) && return
     if below || position === :bottom
-        # Each block a column, so that the legend is no wider than its blocks side by side.
-        nbanks = maximum(b -> length(b.texts), blocks; init=1)
-        legend!(fig[2, 1:n], blocks; orientation=:horizontal, nbanks, tellheight=true,
-                rest...)
+        # Measured before the legend is added, whose own width would count.
+        room = _room(fig)
+        _wrap!(legend!(fig[2, 1:n], blocks; tellheight=true, rest...), blocks, room)
     elseif position === :right
         legend!(fig[1, n + 1], blocks; rest...)
     else
         halign, valign = INSIDE[position]
         legend!(fig[1, n], blocks; tellwidth=false, tellheight=false, halign, valign,
-                margin=(10, 10, 10, 10), rest...)
+                margin=_scale(fig.scene) .* (10, 10, 10, 10), rest...)
+    end
+end
+
+"""
+    _room(fig) -> Real
+
+The width a legend under the axes may take: that of what the figure holds, or, for a figure
+given a size, that size inside the figure's padding.
+"""
+function _room(fig)
+    held = Makie.GridLayoutBase.determinedirsize(fig.layout, Makie.GridLayoutBase.Col())
+    (; left, right) = fig.layout.alignmode[].padding
+    return something(held, first(Makie.widths(fig.scene.viewport[])) - left - right)
+end
+
+"""
+    _wrap!(legend, blocks, room)
+
+Lay out the entries of each block of a legend in as many columns as fit in the width `room`,
+and in no more than the longest block has entries. A legend too wide in one column keeps
+one.
+"""
+function _wrap!(leg, blocks, room)
+    leg.nbanks[] = maximum(b -> length(b.texts), blocks)
+    while leg.nbanks[] > 1 && first(leg.layoutobservables.autosize[]) > room
+        leg.nbanks[] -= 1
     end
 end
 
@@ -397,11 +427,13 @@ The `position`s of a legend inside the axis, and the alignment each gives it.
 const INSIDE =
     (; lt=(:left, :top), lb=(:left, :bottom), rt=(:right, :top), rb=(:right, :bottom))
 
-# A figure with nothing to explain gets no legend.
+# A figure with nothing to explain gets no legend, and a block with no title no room for
+# one.
 function Studies.legend!(position, blocks; kwargs...)
-    isempty(blocks) || Legend(position, getproperty.(blocks, :elements),
-                              getproperty.(blocks, :texts), getproperty.(blocks, :title);
-                              kwargs...)
+    isempty(blocks) && return
+    titles = [isempty(b.title) ? nothing : b.title for b in blocks]
+    return Legend(position, getproperty.(blocks, :elements), getproperty.(blocks, :texts),
+                  titles; kwargs...)
 end
 
 # What tells the lines apart comes first, then the notes of the layers, each text once.

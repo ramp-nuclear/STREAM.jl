@@ -302,9 +302,47 @@ else
         @test all(ax -> shape(ax) ≈ /(look().size.panel...), panels)
     end
 
+    legend_of(fig) = only(filter(b -> b isa Makie.Legend, fig.content))
+
     @testset "the figure's fontsize sizes the legend's text" begin
-        fig = Makie.plot(BY_POWER; figure=(; fontsize=8))
-        @test only(filter(b -> b isa Makie.Legend, fig.content)).labelsize[] == 8
+        @test legend_of(Makie.plot(BY_POWER; figure=(; fontsize=8))).labelsize[] == 8
+    end
+
+    # A figure with text half the size the look is for.
+    half(; kwargs...) = axis_of(Makie.plot(BY_POWER; kwargs...,
+                                           figure=(; fontsize=FIGURES.BASE_FONTSIZE / 2)))
+
+    @testset "the lines of a figure with half the text are half as wide" begin
+        widths = [p.linewidth[] for p in plots_of(Makie.Lines, half(; crossing=false))]
+        @test all(≈(look().lines.linewidth / 2), widths)
+    end
+
+    @testset "the marks of a figure with half the text are half as large" begin
+        dots = filter(p -> p isa Makie.Scatter && length(p[1][]) == 1, half().scene.plots)
+        @test !isempty(dots) &&
+              all(p -> all(≈(look().crossing.markersize / 2), p.markersize[]), dots)
+    end
+
+    @testset "a line width given to plot is drawn as given, whatever the size of the text" begin
+        given = half(; crossing=false, lines=(; linewidth=7))
+        @test all(p -> p.linewidth[] == 7, plots_of(Makie.Lines, given))
+    end
+
+    narrow_bottom(answer) = laid_out(Makie.plot(answer; figure=(; size=(241, 250), fontsize=8),
+                                                legend=(; position=:bottom)))
+
+    @testset "a legend at the bottom puts the entries of a block side by side where they fit" begin
+        @test legend_of(Makie.plot(BY_POWER; legend=(; position=:bottom))).nbanks[] == 2
+    end
+
+    @testset "a legend at the bottom of a narrow figure wraps the entries of a block" begin
+        @test 1 < legend_of(narrow_bottom(many)).nbanks[] < 6
+    end
+
+    @testset "a legend at the bottom of a narrow figure lies inside it" begin
+        fig = narrow_bottom(many)
+        box = legend_of(fig).layoutobservables.computedbbox[]
+        @test minimum(box)[1] >= 0 && maximum(box)[1] <= first(width_height(fig.scene))
     end
 
     @testset "$what is an error that names it" for (what, message, call) in (

@@ -15,8 +15,8 @@ order of `x`:
 - `color`, `linestyle`, `marker`: what it is drawn with
 - `quantity`: the column of its quantity, and `rows`, the rows it was made from
 
-`styles` holds what the lines are told apart by, as [`_styles`](@ref) returns it, and `notes`
-the legend entries of the layers drawn so far.
+`styles` holds what the lines are told apart by, as [`_styles`](@ref) returns it, `scale`
+the figure's [`_scale`](@ref), and `notes` the legend entries of the layers drawn so far.
 """
 struct DrawnLines{A<:AbstractAnswer} <: Drawn
     answer::A
@@ -25,6 +25,7 @@ struct DrawnLines{A<:AbstractAnswer} <: Drawn
     styles::Vector
     x::Label
     y::Label
+    scale::Float64
     notes::Vector{Pair{Any,String}}
 end
 
@@ -40,9 +41,10 @@ function _draw!(ax, a, rows, col; color=nothing, linestyle=nothing, marker=nothi
                 lines=true, bridge=true, band=true)
     styles = _styles(a, col; color, linestyle, marker)
     x, y = _axes(a)
-    joint = _layer(:bridge, bridge)
+    scale = _scale(ax)
+    joint = _layer(:bridge, bridge, scale)
     plain = !isnothing(joint) && joint.plain
-    d = DrawnLines(a, rows, _make_lines(a, rows, styles, x, y, plain), styles, x, y,
+    d = DrawnLines(a, rows, _make_lines(a, rows, styles, x, y, plain), styles, x, y, scale,
                    Pair{Any,String}[])
     _add!(_band!, ax, d, band)
     _add!(_bridge!, ax, d, bridge)
@@ -245,14 +247,14 @@ point that has a gap on either side and so no line to show it. On the answer of 
 second marker on each point takes the color of what binds there.
 """
 function _lines!(ax, d::DrawnLines; given...)
-    layer = _layer(:lines, values(given))
+    layer = _layer(:lines, values(given), _scale(ax))
     for l in d.lines
         lines!(ax, l.x, l.y; l.color, l.linestyle, layer...)
         alone = first.(filter(run -> length(run) == 1, _runs(isfinite.(l.y))))
         shown = isnothing(l.marker) ? alone : eachindex(l.y)
         scatter!(ax, l.x[shown], l.y[shown]; l.color, marker=something(l.marker, :circle),
-                 markersize=9)
-        _isbinding(d.answer) && scatter!(ax, l.x, l.y; markersize=10,
+                 markersize=9d.scale)
+        _isbinding(d.answer) && scatter!(ax, l.x, l.y; markersize=10d.scale,
                                          color=_binder_color.(Ref(d.answer), l.rows))
     end
 end
@@ -265,7 +267,7 @@ points on either side. A line is not carried on past its last solved point, and 
 for another reason, such as a `Required` that is `:mixed`, is not bridged.
 """
 function _bridge!(ax, d::DrawnLines; given...)
-    (; linestyle, linewidth, alpha) = _layer(:bridge, values(given))
+    (; linestyle, linewidth, alpha) = _layer(:bridge, values(given), _scale(ax))
     for l in d.lines, run in _runs(.!isfinite.(l.y))
         ends = [first(run) - 1, last(run) + 1]
         checkbounds(Bool, l.y, ends) && all(l.failed[run]) || continue
@@ -285,7 +287,7 @@ whose edges meet no limit in the solved range, the legend says so.
 """
 function _band!(ax, d::DrawnLines; given...)
     d.answer.study.banded || return
-    layer = _layer(:band, values(given))
+    layer = _layer(:band, values(given), _scale(ax))
     text = "uncertainty, $(_number(d.answer.sigma))σ"
     for l in d.lines
         known = isfinite.(l.lower) .& isfinite.(l.upper)
@@ -293,7 +295,8 @@ function _band!(ax, d::DrawnLines; given...)
         for run in _runs(known)
             x, low, high = l.x[run], l.lower[run], l.upper[run]
             if length(run) == 1
-                rangebars!(ax, x, low, high; color=(l.color, layer.alpha), linewidth=8)
+                rangebars!(ax, x, low, high; color=(l.color, layer.alpha),
+                           linewidth=8d.scale)
                 continue
             end
             band!(ax, x, low, high; color=(l.color, layer.alpha))
@@ -303,7 +306,7 @@ function _band!(ax, d::DrawnLines; given...)
         end
         _note!(d, PolyElement(; color=(look().ink, layer.alpha)), text)
         all(known .| isnan.(l.y)) ||
-            _note!(d, MarkerElement(; marker=:circle, color=look().ink, markersize=9),
+            _note!(d, MarkerElement(; marker=:circle, color=look().ink, markersize=9d.scale),
                    "no band: an edge meets\nno limit in the solved range")
     end
 end
@@ -368,7 +371,7 @@ end
 # A horizontal line at each limit, labelled in the legend or, with `inline`, beside the line on
 # its safe side.
 function Studies.limit!(ax, d::DrawnLines; given...)
-    layer = _layer(:limit, values(given))
+    layer = _layer(:limit, values(given), _scale(ax))
     (; linestyle, linewidth, label) = layer
     fontsize = _fontsize(ax, layer)
     for (; limit, y, color, text) in _limit_lines(d, layer, haskey(given, :color))
@@ -377,8 +380,8 @@ function Studies.limit!(ax, d::DrawnLines; given...)
         text = label === true ? text : label
         if layer.inline
             side, offset = limit.safe === :above ? (:bottom, (-3, 3)) : (:top, (-3, -3))
-            text!(ax, lift(x -> Point2f(x, y), _edges(ax).right); text, color, offset,
-                  fontsize, align=(:right, side), FOLLOWS...)
+            text!(ax, lift(x -> Point2f(x, y), _edges(ax).right); text, color, fontsize,
+                  offset=d.scale .* offset, align=(:right, side), FOLLOWS...)
         else
             _note!(d, LineElement(; color, linestyle, linewidth), text)
         end
@@ -386,11 +389,12 @@ function Studies.limit!(ax, d::DrawnLines; given...)
 end
 # The lines of a `Required` are where the limits are met, so there is no line to add. The
 # keywords are still checked.
-Studies.limit!(_, ::DrawnLines{<:Required}; given...) = (_layer(:limit, values(given)); nothing)
+Studies.limit!(ax, ::DrawnLines{<:Required}; given...) =
+    (_layer(:limit, values(given), _scale(ax)); nothing)
 
 # The side of each limit line that is unsafe, to the edge of the axis.
 function Studies.shade!(ax, d::DrawnLines; given...)
-    layer = _layer(:shade, values(given))
+    layer = _layer(:shade, values(given), _scale(ax))
     (; left, right, bottom, top) = _edges(ax)
     limits = _limit_lines(d, layer, haskey(given, :color))
     isempty(limits) && _nothing_to_shade()
@@ -410,7 +414,7 @@ end
 # with none, the strip between them is shaded from the bottom of the axis to the top. Past the
 # first and the last value nothing is drawn.
 function Studies.shade!(ax, d::DrawnLines{<:Required}; given...)
-    color = _hatch(_layer(:shade, values(given)))
+    color = _hatch(_layer(:shade, values(given), _scale(ax)))
     (; x, low, high, known) = _clear_region(d)
     (; bottom, top) = _edges(ax)
     clear = .!isnan.(low)
@@ -492,7 +496,7 @@ end
 # A dashed line down to the x axis from each place a curve meets its limit, a marker there,
 # and, with `label`, the value of the place.
 function Studies.crossings!(ax, d::DrawnLines{<:Union{Profile,Collapsed}}; given...)
-    layer = _layer(:crossing, values(given))
+    layer = _layer(:crossing, values(given), _scale(ax))
     (; linestyle, linewidth, markersize) = layer
     fontsize = _fontsize(ax, layer)
     (; bottom) = _edges(ax)
@@ -506,12 +510,12 @@ function Studies.crossings!(ax, d::DrawnLines{<:Union{Profile,Collapsed}}; given
                    linestyle, linewidth, FOLLOWS...)
             across = _across_hole(x, solved, met)
             scatter!(ax, met, target; color=across ? :white : color, markersize,
-                     strokecolor=across ? color : :white, strokewidth=1)
+                     strokecolor=across ? color : :white, strokewidth=d.scale)
             layer.label || continue
             # On the side with more room, so that the number stays inside the axis.
             side, gap = 2met > sum(extrema(x)) ? (:right, -3) : (:left, 3)
             text!(ax, lift(b -> Point2f(met, b), bottom); text=_number(met), color, fontsize,
-                  align=(side, :bottom), offset=(gap, 2), FOLLOWS...)
+                  align=(side, :bottom), offset=d.scale .* (gap, 2), FOLLOWS...)
         end
     end
 end
@@ -529,7 +533,8 @@ end
 
 # A required answer's points are already where the limits are met, and a map shows its limit as
 # a contour. The keywords are still checked.
-Studies.crossings!(_, ::Drawn; given...) = (_layer(:crossing, values(given)); nothing)
+Studies.crossings!(ax, ::Drawn; given...) =
+    (_layer(:crossing, values(given), _scale(ax)); nothing)
 
 """
 The marker and the legend text of a limit a curve does not pass: by the side it is heading to the
@@ -545,7 +550,7 @@ const UNMET = (; below=(:dtriangle, "limit met below\nthe solved range"),
 # limit not met there, at every crossing of one met more than once, and on a value read across
 # a case with no result.
 function Studies.unmet!(ax, d::DrawnLines{<:Required}; given...)
-    layer = _layer(:unmet, values(given))
+    layer = _layer(:unmet, values(given), _scale(ax))
     unmet = [(l, r) for l in d.lines for r in l.rows if isnan(r.value) && r.safe !== :unsolved]
     spot((_, r)) = (r[_x_column(d.answer)] * d.x.scale, r.beyond === :below ? r.from : r.to)
     for (k, (l, r)) in enumerate(unmet)
@@ -561,7 +566,7 @@ function Studies.unmet!(ax, d::DrawnLines{<:Required}; given...)
             _mark!(ax, d, layer, l, r, [r.value], :circle, "read across a case\nwith no result")
     end
 end
-Studies.unmet!(_, ::Drawn; given...) = (_layer(:unmet, values(given)); nothing)
+Studies.unmet!(ax, ::Drawn; given...) = (_layer(:unmet, values(given), _scale(ax)); nothing)
 
 """
     _mark!(ax, drawn, layer, line, row, y, marker, text; larger=0)
@@ -573,7 +578,7 @@ legend.
 """
 function _mark!(ax, d, layer, l, r, y, marker, text; larger=0)
     (; markersize, strokewidth) = layer
-    style = (; marker, color=:white, strokewidth, markersize=markersize + 8larger)
+    style = (; marker, color=:white, strokewidth, markersize=markersize + 8d.scale * larger)
     strokecolor = _isbinding(d.answer) ? _binder_color(d.answer, r) : l.color
     x = r[_x_column(d.answer)] * d.x.scale
     scatter!(ax, fill(x, length(y)), y .* d.y.scale; strokecolor, style...)
@@ -582,30 +587,30 @@ end
 
 # A block for each style, and on a `binding` answer one that names the color of each quantity.
 function _told_apart(drawn::Tuple{DrawnLines,Vararg{DrawnLines}})
-    (; answer, styles) = first(drawn)
-    blocks = [_style_block(answer, filter(s -> s.column === column, styles))
+    (; answer, styles, scale) = first(drawn)
+    blocks = [_style_block(answer, filter(s -> s.column === column, styles), scale)
               for column in unique(s.column for s in styles)]
     _isbinding(answer) || return blocks
     names = unique(r.quantity for d in drawn for r in d.rows)
     return [blocks; (; title="binding", texts=[_result_label(answer, q).text for q in names],
                      elements=[MarkerElement(; color=_binder_color(answer, q), marker=:circle,
-                                             markersize=10) for q in names])]
+                                             markersize=10scale) for q in names])]
 end
 
 """
-    _style_block(answer, styles) -> (; title, elements, texts)
+    _style_block(answer, styles, scale) -> (; title, elements, texts)
 
 The legend block of the [`_styles`](@ref) of one column: for each level its value, and a line
-or a marker drawn as the styles draw it, in ink where no color is given. A block of quantities
-has no title.
+or a marker drawn as the styles draw it, in ink where no color is given, at a figure's
+[`_scale`](@ref). A block of quantities has no title.
 """
-function _style_block(a, styles)
+function _style_block(a, styles, scale)
     (; column, levels) = first(styles)
     ink = look().ink
     elements = map(eachindex(levels)) do n
         given = (; (s.channel => s.values[n] for s in styles)...)
-        haskey(given, :marker) ? MarkerElement(; color=ink, markersize=9, given...) :
-        LineElement(; color=ink, linewidth=2.4, given...)
+        haskey(given, :marker) ? MarkerElement(; color=ink, markersize=9scale, given...) :
+        LineElement(; color=ink, linewidth=_layer(:lines, true, scale).linewidth, given...)
     end
     column === :quantity && return (; title="", elements,
                                     texts=[_result_label(a, q).text for q in levels])

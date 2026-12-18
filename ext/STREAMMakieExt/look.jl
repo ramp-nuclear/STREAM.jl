@@ -1,4 +1,11 @@
 """
+The size of text the widths, sizes and gaps of the look are for. A figure whose text is of
+another size draws them larger or smaller by the ratio, so that it looks like the default
+figure made larger or smaller.
+"""
+const BASE_FONTSIZE = 13
+
+"""
 The look every figure starts from, which [`look!`](@ref STREAM.Studies.look!) changes: one entry
 per layer, and the colors, styles and sizes they share. The colors follow Python's
 `stream.viz`.
@@ -13,7 +20,7 @@ const LOOK = Ref{NamedTuple}((;
     color_alone=false,
     markers=[:circle, :rect, :utriangle, :diamond, :dtriangle, :cross],
     size=(; lines=(480, 300), field=(360, 360), panel=(320, 200)),
-    figure=(; fontsize=13),
+    figure=(; fontsize=BASE_FONTSIZE),
     axis=(; topspinevisible=false, rightspinevisible=false, xgridcolor=(:gray, 0.25),
           ygridcolor=(:gray, 0.25), titlefont=:regular),
     lines=(; linewidth=2.4),
@@ -30,7 +37,8 @@ const LOOK = Ref{NamedTuple}((;
     cells=(; strokewidth=0),
     colorbar=(;),
     legend=(; position=:right, framevisible=false, titlefont=:regular, titlehalign=:left,
-            rowgap=1, patchsize=(32, 14)),
+            gridshalign=:left, rowgap=1, colgap=16, patchlabelgap=5, titlegap=8, groupgap=16,
+            patchsize=(32, 14)),
 ))
 
 """
@@ -69,13 +77,38 @@ function _changed(name, known::NamedTuple, new::NamedTuple)
 end
 
 """
-    _layer(name, given) -> NamedTuple or nothing
+The keywords of a layer that are a width, a size or a gap, which [`_layer`](@ref) scales
+with the figure's text.
+"""
+const SIZES = (:linewidth, :markersize, :strokewidth, :spacing, :patchsize, :rowgap,
+               :colgap, :patchlabelgap, :titlegap, :groupgap)
+
+"""
+    _scale(ax_or_scene) -> Real
+
+The size of a figure's text over [`BASE_FONTSIZE`](@ref), by which its widths, sizes and
+gaps are multiplied.
+"""
+_scale(ax::Axis) = _scale(ax.scene)
+_scale(scene::Scene) = Makie.theme(scene, :fontsize)[] / BASE_FONTSIZE
+
+"""
+    _layer(name, given, scale) -> NamedTuple or nothing
 
 What to draw a layer with: its entry in the look for `true`, that entry with changes for a
-`NamedTuple`, and `nothing` for `false`.
+`NamedTuple`, and `nothing` for `false`. The entry's widths, sizes and gaps, those named in
+[`SIZES`](@ref), are multiplied by `scale`; those `given` are taken as they are.
 """
-_layer(name, given::Bool) = given ? look()[name] : nothing
-_layer(name, given) = _changed(name, look()[name], given)
+_layer(name, given::Bool, scale) = given ? _scaled(look()[name], scale) : nothing
+_layer(name, given, scale) = _changed(name, _scaled(look()[name], scale), given)
+
+"""
+    _scaled(entry, scale) -> NamedTuple
+
+An entry of the look with its widths, sizes and gaps multiplied by `scale`.
+"""
+_scaled(entry, scale) =
+    merge(entry, (; (k => scale .* entry[k] for k in SIZES if haskey(entry, k))...))
 
 # The axis and legend entries of the look, as a theme. `position` is not a Legend attribute.
 function Studies.study_theme()
@@ -112,6 +145,6 @@ The fill of the `shade` layer.
 function _hatch(layer)
     (; color, alpha, hatch, spacing, linewidth, hatch_alpha) = layer
     hatch || return (color, alpha)
-    return Makie.Pattern('/'; width=linewidth, tilesize=(spacing, spacing),
+    return Makie.Pattern('/'; width=linewidth, tilesize=round.(Int, (spacing, spacing)),
                          linecolor=(color, hatch_alpha), backgroundcolor=(color, alpha))
 end
