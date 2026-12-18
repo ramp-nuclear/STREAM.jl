@@ -51,10 +51,9 @@ Quantities with one value per cell, in every case `at` selects, or in one soluti
 - `sol`: a solution from [`solve_steady`](@ref STREAM.solve_steady) or
   [`solve_transient`](@ref STREAM.solve_transient). It has no outputs, limits or labels: a
   [`sweep`](@ref) with nothing swept gives one steady case with them. A transient is a study of
-  the parameter `:time`. Each time it saved is a case, with the values after the event at the
-  time of one, and the end of its time span is a case with no result when the run stopped
-  before it. What follows a state machine is read off the machine as it is at the question, so
-  ask before the machine is reset or runs again
+  the parameter `:time`, with a case for each state it saved. An event saves two, and `at` its
+  time picks the one after it. The end of the time span is a case with no result when the run
+  was not saved up to it
 - `quantities`: each a key of the sweep's outputs, a variable a solution can be indexed by,
   such as `ssys.ch.T`, or a function of the solution
 - `at`: `parameter => value` pairs, at values that were solved, or `parameter => values` for

@@ -161,55 +161,39 @@ _as_study(sol) = Sweep(nothing, Any[], Vector{Float64}[], fill(sol), fill(nothin
     _as_study(sol::ODESolution) -> Sweep
 
 A transient solution as a [`Sweep`](@ref) over one parameter, `:time`, with no outputs or
-limits. Its cases are the saved times, each once, and the end of the time span, which is a hole
-when the run stopped before it.
+limits. Its cases are the states it saved, each an [`Instant`](@ref STREAM.Components.Instant).
+
+An event saves the states before and after it at one time. The last is the case at that time,
+and one before it is at the `prevfloat`, so that the times increase. The first case is the state
+after any event at the start. The end of the time span is a [`Hole`](@ref) when the run was not
+saved up to it.
 """
 function _as_study(sol::ODESolution)
-    times = unique([sol.t; last(sol.prob.tspan)])
-    return Sweep(nothing, Any[:time], [times], _instants(sol, times),
-                 fill(nothing, length(times)), false, Pair[],
+    isnothing(SciMLBase.get_saved_subsystem(sol)) || throw(ArgumentError(
+        "the run was solved with save_idxs, and a study reads the whole state at each time: " *
+        "solve it without"))
+    saved = searchsortedlast(sol.t, first(sol.t)):lastindex(sol.t)
+    times = [prevfloat(sol.t[k], searchsortedlast(sol.t, sol.t[k]) - k) for k in saved]
+    getters = Dict{Any,Any}()
+    cases = [Instant(sol.prob.f.sys, sol.u[k], _parameters_at(sol, time), time, getters)
+             for (k, time) in zip(saved, times)]
+    unsaved = filter(>(last(times)), [last(sol.prob.tspan)])
+    cut = Hole("nothing was saved past $(_number(last(times))) s, and the run returned " *
+               "$(sol.retcode)", nothing)
+    solutions = [cases; fill(cut, length(unsaved))]
+    return Sweep(nothing, Any[:time], [[times; unsaved]], solutions,
+                 fill(nothing, length(solutions)), false, Pair[],
                  Pair[:time => Label("Time", "s")])
 end
 
 """
-    Instant
+    _parameters_at(sol, time) -> parameters
 
-A transient solution at one saved time, indexed as a steady solution is: `case[var]` for a
-variable and `case.ps[p]` for a parameter. `getters` holds one reader for each quantity, shared
-by the instants of a run.
+The parameters of a transient at `time`: those of its problem, with the discrete variables that
+events change, when it has any, at the values they had then.
 """
-struct Instant{S,U,P}
-    ssys::S
-    u::U
-    p::P
-    time::Float64  # not `t`, by which a ChannelState knows a whole transient
-    getters::Dict{Any,Any}
-end
-
-SymbolicIndexingInterface.symbolic_container(case::Instant) = case.ssys
-SymbolicIndexingInterface.state_values(case::Instant) = case.u
-SymbolicIndexingInterface.parameter_values(case::Instant) = case.p
-SymbolicIndexingInterface.current_time(case::Instant) = case.time
-Base.getindex(case::Instant, var) =
-    get!(() -> getsym(case.ssys, var), case.getters, var)(case)
-Base.getproperty(case::Instant, name::Symbol) =
-    name === :ps ? ParameterIndexingProxy(case) : getfield(case, name)
-
-"""
-    _instants(sol, times) -> Vector
-
-The cases of a transient solution at `times`, each one it saved: an [`Instant`](@ref), with the
-value after the event at the time of one, or a [`Hole`](@ref) past the last saved time.
-"""
-function _instants(sol::ODESolution, times)
-    # A copy, since a solution reads its state machines as they are now, not as it left them.
-    p, getters = deepcopy(sol.prob.p), Dict{Any,Any}()
-    stopped = Hole("the run returned $(sol.retcode), and its last time is " *
-                   "$(_number(last(sol.t))) s", nothing)
-    return [time > last(sol.t) ? stopped :
-            Instant(sol.prob.f.sys, sol.u[searchsortedlast(sol.t, time)], p, time, getters)
-            for time in times]
-end
+_parameters_at(sol, time) = is_parameter_timeseries(sol) isa Timeseries ?
+    copy(parameter_values_at_time(sol, sol, time)) : sol.prob.p
 
 """
     sweep(ssys, op, parameter => values...; output=nothing, check=Returns(nothing),
@@ -510,11 +494,11 @@ The level, or the levels, each dimension named in `at` is held at.
 _fixed(s::Sweep, at) = Dict(map(_pairs(at)) do (p, values)
     d = _dimension(s, p)
     d => map(values) do value
-        k = something(findfirst(==(value), s.levels[d]), findfirst(≈(value), s.levels[d]),
+        k = something(findfirst(==(value), s.levels[d]), findlast(≈(value), s.levels[d]),
                       Some(nothing))
         isnothing(k) && throw(ArgumentError(
             "$(_fullname(p)) = $value was not solved; its values are " *
-            join(_exactly.(s.levels[d]), ", ")))
+            join(_as_given.(s.levels[d]), ", ")))
         k
     end
 end)

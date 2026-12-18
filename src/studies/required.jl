@@ -217,12 +217,15 @@ end
     _heading(x, y, target) -> Symbol
 
 The side of the solved range a curve that misses `target` is heading to it on: the end at
-which carrying the last straight piece on would reach it soonest, or `:none`.
+which carrying the last straight piece on would reach it soonest, or `:none`. The two sides of
+a step, where an event changes a transient, are no piece to carry on.
 """
 function _heading(x, y, target)
-    length(x) > 1 || return :none
+    isempty(x) && return :none
+    before, after = findlast(!≈(last(x)), x), findfirst(!≈(first(x)), x)
+    isnothing(before) && return :none
     reach(a, b) = (target - y[a]) * (x[a] - x[b]) / (y[a] - y[b])
-    up, down = reach(lastindex(x), lastindex(x) - 1), -reach(1, 2)
+    up, down = reach(lastindex(x), before), -reach(1, after)
     ahead(distance) = isfinite(distance) && distance > 0
     ahead(up) && !(ahead(down) && down < up) && return :above
     return ahead(down) ? :below : :none

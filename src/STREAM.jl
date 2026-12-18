@@ -279,7 +279,7 @@ using OrdinaryDiffEq
 using ModelingToolkit: t_nounits as t, D_nounits as D
 using LinearAlgebra: ⋅
 using ModelingToolkit: Symbolics, SymbolicUtils
-using SymbolicIndexingInterface: getsym, ProblemState
+using SymbolicIndexingInterface: SymbolicIndexingInterface, ParameterIndexingProxy, getsym
 using ..STREAM: AbstractLiquid, Duct, G_EARTH, ATM, T_ROOM, H2O, coolant
 using ..STREAM: flow_area, hydraulic_diameter, heated_perimeter, _DuctKey
 using ..STREAM: ρ, cₚ, μ, κ, Tsat
@@ -519,11 +519,13 @@ Without a Makie backend they have no methods.
 """
 module Studies
 using ModelingToolkit: Symbolics, unknowns
+using OrdinaryDiffEq: SciMLBase
 using OrdinaryDiffEq.SciMLBase: NonlinearSolution, ODESolution, successful_retcode
 using Statistics: mean
-using SymbolicIndexingInterface: SymbolicIndexingInterface, ParameterIndexingProxy, getsym,
-    is_parameter
+using SymbolicIndexingInterface: Timeseries, is_parameter, is_parameter_timeseries,
+    parameter_values_at_time
 using ..Components: Slab, Cylinder, body
+using ..Components: Instant   # a model at one time, private to Components
 using ..STREAM: solve_steady
 using ..UQ: UQ, SteadyUQ, local_sensitivities, table, uq
 include("studies/sweep.jl")

@@ -392,24 +392,30 @@ _applicable(machine::StateMachine, tr::Transition) =
     machine.state != tr.to && (tr.from === nothing || machine.state in tr.from)
 
 """
-    _ModelState(ssys, u, p, t, getters)
+    Instant(ssys, u, p, time, getters)
 
-The model as a predicate sees it, the `sys` in `(machine, sys, t)`. `sys[var]` reads any
-variable of `ssys`, computed ones included, at state `u` and time `t`. While the solver looks
-for the instant a predicate turned positive, `u` is a state it estimated inside a step, which
-is why the predicate is handed this rather than the integrator. `getters` keeps one reader per
-variable across calls.
+A model at one instant, indexed as a steady solution is: `case[var]` reads any variable of
+`ssys`, computed ones included, at state `u` and `time`, and `case.ps[p]` a parameter. It is the
+`sys` in a predicate `(machine, sys, t)`, and one saved time of a transient in
+[`Studies`](@ref STREAM.Studies). `getters` keeps one reader per variable across the instants
+that share it.
 """
-struct _ModelState{S,U,P,T}
+struct Instant{S,U,P,T}
     ssys::S
     u::U
     p::P
-    t::T
+    time::T  # not `t`, by which a ChannelState knows a whole transient
     getters::Dict{Any,Any}
 end
 
-Base.getindex(sys::_ModelState, var) =
-    get!(() -> getsym(sys.ssys, var), sys.getters, var)(ProblemState(; u=sys.u, p=sys.p, t=sys.t))
+SymbolicIndexingInterface.symbolic_container(case::Instant) = case.ssys
+SymbolicIndexingInterface.state_values(case::Instant) = case.u
+SymbolicIndexingInterface.parameter_values(case::Instant) = case.p
+SymbolicIndexingInterface.current_time(case::Instant) = case.time
+Base.getindex(case::Instant, var) =
+    get!(() -> getsym(case.ssys, var), case.getters, var)(case)
+Base.getproperty(case::Instant, name::Symbol) =
+    name === :ps ? ParameterIndexingProxy(case) : getfield(case, name)
 
 """
     _gap(ssys, machine, condition) -> (gap, both_edges)
@@ -419,7 +425,8 @@ edges. `gap(u, p, t)` is positive exactly where the condition holds, so the tran
 `gap` rises through zero. For an inequality it is the difference of the two sides, taken the
 way round that makes it positive where the inequality holds. For an equation it is the
 difference either way, which has no side that holds, so it fires on both edges. A predicate
-already returns one.
+already returns one. It is handed an [`Instant`](@ref) rather than the integrator, since `u` can
+be a state the solver estimated inside a step.
 """
 _gap(ssys, machine, condition::Equation) =
     ModelingToolkit.build_explicit_observed_function(ssys, condition.lhs - condition.rhs), true
@@ -433,7 +440,7 @@ end
 
 function _gap(ssys, machine, condition::Function)
     getters = Dict{Any,Any}()
-    gap(u, p, t) = _signed(condition(machine, _ModelState(ssys, u, p, t, getters), t))
+    gap(u, p, t) = _signed(condition(machine, Instant(ssys, u, p, t, getters), t))
     return gap, false
 end
 

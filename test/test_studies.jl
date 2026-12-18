@@ -1,5 +1,6 @@
 using Test
 using ModelingToolkit
+using ModelingToolkit: t_nounits as t, D_nounits as D
 using STREAM
 using STREAM.Assemblies
 using STREAM.Components
@@ -100,6 +101,16 @@ function scram(callbacks...; times=0.0:0.5:5.0)
 end
 
 const SCRAM = scram()
+
+# A level that rises by 1 each second from 0, until an event at 2.5 s sets it to 0 and moves a
+# switch from 1 to 11. Saved each second to 4 s.
+@variables level(t) switched(t)
+@discretes switch(t)
+@mtkcompile tank = System(
+    [D(level) ~ 1, switched ~ switch * level], t, [level, switched], [switch];
+    discrete_events=[ModelingToolkit.SymbolicDiscreteCallback(
+        [2.5] => [level ~ 0.0, switch ~ Pre(switch) + 10]; discrete_parameters=[switch])])
+const EMPTIED = solve_transient(tank, [level => 0.0, switch => 1.0], 0.0:1.0:4.0)
 
 # The run stopped at 3 s.
 const CUT = scram(DiscreteCallback((u, t, integrator) -> t == 3.0, terminate!))
@@ -205,6 +216,8 @@ end
      () -> profile(SCRAM, FACE; at=:time => 0.1)),
     ("versus a parameter the answer is taken over", "after max over Flow",
      () -> collapse(STUDY, :rise; versus=FLOW, over=FLOW => maximum)),
+    ("a run solved with save_idxs", "solve it without",
+     () -> profile(solve_transient(REACTOR, AT_POWER, 0.0:1.0; save_idxs=[MESH[1, 1]]), FACE)),
     ("sweeping a variable", "is not a parameter",
      () -> sweep(LOOP, Pair[], LOOP.cell.ch.T_out => [1.0])),
 )
@@ -334,9 +347,29 @@ end
     @test after.value ≈ before + 5.0 rtol = 1e-6
 end
 
-@testset "a transient has one case for each time it saved" begin
-    @test [r.time for r in table(collapse(SCRAM, FACE => maximum; versus=:time))] ==
-          unique(SCRAM.t)
+@testset "a transient has a case for each state it saved, the one before an event included" begin
+    rows = table(collapse(EMPTIED, level => identity; versus=:time))
+    @test [r.value for r in rows] == EMPTIED[level]
+    @test [r.time for r in rows] == [0.0, 1.0, 2.0, prevfloat(2.5), 2.5, 3.0, 4.0]
+end
+
+@testset "a transient's case at an event of a discrete variable holds the values after it" begin
+    @test only(table(profile(EMPTIED, level; at=:time => 2.5))).value == 0.0
+end
+
+@testset "a transient's case has the values its discrete variables had then" begin
+    rows = table(collapse(EMPTIED, switch => identity, switched => identity; versus=:time))
+    levels, switches = EMPTIED[level], [1, 1, 1, 1, 11, 11, 11]
+    @test [r.value for r in rows if r.quantity === :switch] == switches
+    @test [r.value for r in rows if r.quantity === :switched] ≈ switches .* levels
+end
+
+@testset "a transient starts from the state after an event at its start" begin
+    filled = DiscreteCallback((u, t, integrator) -> false, terminate!;
+                              initialize=(_, u, t, integrator) -> integrator[level] = 5.0)
+    run = solve_transient(tank, [level => 0.0, switch => 1.0], 0.0:1.0; callbacks=filled)
+    rows = table(collapse(run, level => identity; versus=:time))
+    @test [r.value for r in rows] ≈ [5.0, 6.0]
 end
 
 @testset "the end of a run that stopped early is a case with no result" begin
@@ -344,15 +377,15 @@ end
 end
 
 @testset "a case past where a run stopped says when and why it stopped" begin
-    @test_throws "returned Terminated, and its last time is 3 s" field(
+    @test_throws "nothing was saved past 3 s, and the run returned Terminated" field(
         CUT, REACTOR.rods.fuel; at=:time => 5.0)
 end
 
-@testset "a transient's case does not change when its state machine runs again" begin
-    reactivity = REACTOR.pk.reactivity
-    late = only(Studies._instants(scram(), [4.0]))
+@testset "an answer about a transient does not change when its state machine is reset" begin
+    run = scram()
     Components.reset!(TRIP)
-    @test late[reactivity] == -0.05
+    rows = table(collapse(run, REACTOR.pk.reactivity => identity; versus=:time))
+    @test [r.value for r in rows] == [r.time < 2.1 ? 0.0 : -0.05 for r in rows]
 end
 
 @testset "a function of the solution is given a transient one time at a time" begin
@@ -361,12 +394,20 @@ end
     @test [r.value for r in rows] == heat_ratio(SCRAM)[:, findfirst(==(1.5), SCRAM.t)]
 end
 
-@testset "required finds the time a transient passes a value" begin
-    hottest(sol, k) = maximum(sol[FACE, k])
-    target = (hottest(SCRAM, length(SCRAM.t)) + hottest(SCRAM, 1)) / 2
-    met = only(table(required(SCRAM, FACE => maximum; solve_for=:time, equals=target))).value
-    again = scram(; times=[0.0, met])
-    @test hottest(again, length(again.t)) ≈ target rtol = 5e-3
+@testset "required finds $what" for (what, value, times) in (
+    ("the times a transient passes a value, at an event too", 1.5, [1.5, 2.5, 4.0]),
+    ("a time between the last one saved before an event and the event", 2.3, [2.3, 2.5]),
+    ("no time for a value above the one before an event", 2.6, Float64[]),
+)
+    met = only(table(required(EMPTIED, level => identity; solve_for=:time, equals=value)))
+    @test met.crossings ≈ times
+end
+
+@testset "a run that stopped goes on heading to the value it was heading to" begin
+    cut = solve_transient(tank, [level => 0.0, switch => 1.0], 0.0:1.0:4.0;
+                          callbacks=DiscreteCallback((u, t, _) -> t == 2.0, terminate!))
+    met = only(table(required(cut, level => identity; solve_for=:time, equals=3.0)))
+    @test met.beyond === :above
 end
 
 # Answers taken over a parameter.
