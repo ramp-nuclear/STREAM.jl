@@ -510,8 +510,9 @@ function _across_hole(x, solved, met)
     return !solved[k] || x[k] < met && !solved[k + 1]
 end
 
-Studies.crossings!(_, ::Drawn; _...) = throw(ArgumentError(
-    "crossings are marked on a profile, or on a collapsed quantity against one parameter"))
+# A required answer's points are already where the limits are met, and a map shows its limit as
+# a contour. The keywords are still checked.
+Studies.crossings!(_, ::Drawn; given...) = (_layer(:crossing, values(given)); nothing)
 
 """
 The marker and the legend text of a limit a curve does not pass: by the side it is heading to the

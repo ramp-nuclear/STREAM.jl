@@ -82,10 +82,12 @@ function shade! end
 """
     crossings!(ax, drawn; linestyle, linewidth, markersize, label, fontsize)
 
-Mark where each curve of a [`Profile`](@ref) or a [`Collapsed`](@ref) meets its limit, with a
-line down to the axis and, unless `label` is `false`, the value there, in text of size
-`fontsize`, or of the figure's text for `nothing`. The mark is open where the place is read
-across a case with no result.
+Mark where each curve of a [`Profile`](@ref) or a [`Collapsed`](@ref) meets its limit.
+
+A line goes down to the axis from each place and, unless `label` is `false`, the value there is
+written in text of size `fontsize`, or of the figure's text for `nothing`. The mark is open
+where the place is read across a case with no result. It draws nothing on any other figure: the points of a `Required`
+are where the limits are met, and a map draws its limit as a contour.
 """
 function crossings! end
 

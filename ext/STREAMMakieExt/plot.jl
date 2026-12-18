@@ -25,7 +25,7 @@ against two, and the solid's own cells for a [`Field`](@ref STREAM.Studies.Field
 | `contour`, `cells` | yes | the body of a map and of a field. They take changes only |
 | `limit` | yes | the declared limits, [`limit!`](@ref STREAM.Studies.limit!) |
 | `shade` | no | the unsafe side, [`shade!`](@ref STREAM.Studies.shade!) |
-| `crossing` | no | where each curve meets its limit, [`crossings!`](@ref STREAM.Studies.crossings!) |
+| `crossing` | on a `Collapsed` | where each curve meets its limit, and the value there, [`crossings!`](@ref STREAM.Studies.crossings!) |
 | `unmet` | yes | limits not met in the solved range, [`unmet!`](@ref STREAM.Studies.unmet!) |
 | `holes` | yes | the part of a map with no result, [`holes!`](@ref STREAM.Studies.holes!) |
 | `colorbar`, `legend` | yes | the keys. The legend's `position` is `:right`, `:bottom`, or `:lt`, `:lb`, `:rt` or `:rb` inside the axis |
@@ -43,7 +43,7 @@ function Makie.plot(
     axis=(;),
     limit=true,
     shade=false,
-    crossing=false,
+    crossing=a isa Collapsed,
     unmet=true,
     holes=true,
     colorbar=true,

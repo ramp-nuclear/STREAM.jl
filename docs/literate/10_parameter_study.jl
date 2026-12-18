@@ -110,8 +110,11 @@ osv_by_power = collapse(study, :osv; versus=power)
 fig_osv = plot(osv_by_power)
 
 # The margin falls as the power rises, and the lines for the lowest flows stop where the
-# coolant boils. Two parameters in `versus` make a map, with the limit as a contour and the
-# cases with no result in grey:
+# coolant boils. A dot marks where each line meets the limit, with the power there written
+# under it, read off a straight line between the cases on either side.
+#
+# Two parameters in `versus` make a map, with the limit as a contour and the cases with no
+# result in grey:
 
 fig_map = plot(collapse(study, :osv; versus=(power, flow)))
 

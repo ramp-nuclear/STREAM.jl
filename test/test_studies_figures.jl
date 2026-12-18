@@ -199,11 +199,12 @@ else
     end
 
     @testset "lines=false leaves the lines out" begin
-        @test count_of(Makie.Lines, axis_of(Makie.plot(BY_POWER; lines=false))) == 0
+        bare = Makie.plot(BY_POWER; lines=false, crossing=false)
+        @test count_of(Makie.Lines, axis_of(bare)) == 0
     end
 
     @testset "a NamedTuple changes the attributes of its layer" begin
-        wide = axis_of(Makie.plot(BY_POWER; lines=(; linewidth=7)))
+        wide = axis_of(Makie.plot(BY_POWER; lines=(; linewidth=7), crossing=false))
         @test all(p -> p.linewidth[] == 7, plots_of(Makie.Lines, wide))
     end
 
@@ -382,6 +383,23 @@ else
         @test [only(p[1][]) for p in marks] ≈ [Makie.Point2f(18, 20), Makie.Point2f(27, 20)]
     end
 
+    # The points a figure of lines marks, other than those on the lines: the crossings.
+    marks(fig) = count(p -> p isa Makie.Scatter && length(p[1][]) == 1, axis_of(fig).scene.plots)
+
+    @testset "a curve's crossings are marked without asking" begin
+        @test marks(Makie.plot(BY_POWER)) == 2
+    end
+
+    @testset "crossing=false leaves the crossings out" begin
+        @test marks(Makie.plot(BY_POWER; crossing=false)) == 0
+    end
+
+    @testset "a profile's crossings are marked only when asked" begin
+        hot = profile(GIVEN, :wall; at=[:flow => 0.3, :power => 4.0e4])
+        @test marks(Makie.plot(hot)) == 0
+        @test marks(Makie.plot(hot; crossing=true)) == 1
+    end
+
     @testset "a crossing read across a case with no result is marked open" begin
         line = only(draw(collapse(ACROSS, :rise; versus=:power, at=:flow => 0.2)).lines)
         solved = isfinite.(line.y)
@@ -412,13 +430,14 @@ else
     end
 
     @testset "the bridge joins the solved points on either side of a case with no result" begin
-        ax = axis_of(Makie.plot(collapse(HOLED, :rise; versus=:power)))
+        ax = axis_of(Makie.plot(collapse(HOLED, :rise; versus=:power); crossing=false))
         bridges = filter(p -> length(p[1][]) == 2, plots_of(Makie.Lines, ax))
         @test first.(only(bridges)[1][]) ≈ [20, 40]
     end
 
     @testset "bridge=false draws no bridge" begin
-        ax = axis_of(Makie.plot(collapse(HOLED, :rise; versus=:power); bridge=false))
+        ax = axis_of(Makie.plot(collapse(HOLED, :rise; versus=:power); bridge=false,
+                                crossing=false))
         @test isempty(filter(p -> length(p[1][]) == 2, plots_of(Makie.Lines, ax)))
     end
 
