@@ -501,7 +501,8 @@ same question. [`profile`](@ref) gives a quantity cell by cell, [`field`](@ref) 
 solid, each in the cases of a study or in one solution, and [`collapse`](@ref) reduces each case
 to one number, such as the smallest margin. [`required`](@ref) turns the question around and
 gives the value of a parameter at which a limit is met, and [`binding`](@ref) the limit met
-first. Each answer is a table, read with [`table`](@ref STREAM.UQ.table).
+first. A transient solution answers the same questions, as a study of its time. Each answer is a
+table, read with [`table`](@ref STREAM.UQ.table).
 
 With a Makie backend such as CairoMakie.jl loaded, `plot(answer)` draws an answer, and
 [`limit!`](@ref), [`shade!`](@ref) and the other layers add to an axis of your own. Makie
@@ -518,9 +519,10 @@ Without a Makie backend they have no methods.
 """
 module Studies
 using ModelingToolkit: Symbolics, unknowns
-using OrdinaryDiffEq.SciMLBase: NonlinearSolution, successful_retcode
+using OrdinaryDiffEq.SciMLBase: NonlinearSolution, ODESolution, successful_retcode
 using Statistics: mean
-using SymbolicIndexingInterface: is_parameter
+using SymbolicIndexingInterface: SymbolicIndexingInterface, ParameterIndexingProxy, getsym,
+    is_parameter
 using ..Components: Slab, Cylinder, body
 using ..STREAM: solve_steady
 using ..UQ: UQ, SteadyUQ, local_sensitivities, table, uq

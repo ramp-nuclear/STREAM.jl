@@ -5,7 +5,9 @@ using STREAM.Assemblies
 using STREAM.Components
 using STREAM.Components: Channel  # explicit: Base.Channel also exists
 using STREAM.Studies
+using STREAM.Thresholds
 using STREAM.UQ: Uncertainty
+using OrdinaryDiffEq, SteadyStateDiffEq
 
 @isdefined(build_loop) || include("fixtures.jl")
 
@@ -78,6 +80,29 @@ const RISE_LIMITED = table(required(STUDY, :rise; solve_for=POWER, versus=FLOW))
 
 # The rise at the outlet, as a result with a label of its own.
 const OUTLET = :rise => last => Label("Outlet rise", "K")
+
+# A plate at power whose rods drop at 2.1 s, saved every half second to 5 s.
+const TRIP = StateMachine((:NORMAL => :SCRAM, (m, sys, t) -> t - 2.1, "2.1 s"))
+const REACTOR, COLD = build_loop_pk(ReactivityController(
+    (state, _, _) -> state === :SCRAM ? -0.05 : 0.0; machine=TRIP))
+const AT_POWER = solve_steady(REACTOR, COLD; solver=DynamicSS(Rodas5P()))
+const FACE, MESH = REACTOR.rods.cac.T_wall_left, REACTOR.rods.fuel.T
+
+"""
+    scram(callbacks...; times=0.0:0.5:5.0) -> ODESolution
+
+The run of the plate from power through its trip, with any other `callbacks`.
+"""
+function scram(callbacks...; times=0.0:0.5:5.0)
+    Components.reset!(TRIP)
+    return solve_transient(REACTOR, AT_POWER, times;
+                           callbacks=CallbackSet(machine_callbacks(REACTOR, TRIP), callbacks...))
+end
+
+const SCRAM = scram()
+
+# The run stopped at 3 s.
+const CUT = scram(DiscreteCallback((u, t, integrator) -> t == 3.0, terminate!))
 
 """
     required_along(y; limit=at_least(1.0)) -> NamedTuple
@@ -174,10 +199,21 @@ end
      () -> collapse(ALONE, WALL => maximum; versus=POWER)),
     ("requiring of a solution", "needs a swept parameter",
      () -> required(ALONE, WALL => maximum; solve_for=POWER, equals=90.0)),
+    ("requiring of a transient with no value to meet", "pass equals",
+     () -> required(SCRAM, FACE => maximum; solve_for=:time)),
+    ("a time of a transient that was not saved", "its values are",
+     () -> profile(SCRAM, FACE; at=:time => 0.1)),
     ("sweeping a variable", "is not a parameter",
      () -> sweep(LOOP, Pair[], LOOP.cell.ch.T_out => [1.0])),
 )
     @test_throws message call()
+end
+
+@testset "sweeping a parameter named as a column of the answers is an error" begin
+    @parameters time
+    @variables x(t)
+    @mtkcompile one = System([0 ~ x - time], t)
+    @test_throws "rename it" sweep(one, Pair[], one.time => [1.0])
 end
 
 # The answers of profile, collapse and field.
@@ -269,6 +305,56 @@ end
 
 @testset "a field of more than one case is an error" begin
     @test_throws ArgumentError field(STUDY, LOOP.cell.fuel; at=[POWER => 2.0e4])
+end
+
+# A transient solution.
+
+@testset "a transient's case at a saved time holds the values saved then" begin
+    rows = table(profile(SCRAM, FACE; at=:time => 1.5))
+    @test [r.value for r in rows] == SCRAM[FACE, findfirst(==(1.5), SCRAM.t)]
+end
+
+@testset "a transient's case at the time of an event holds the values after it" begin
+    kicked = scram(DiscreteCallback((u, t, integrator) -> t == 1.5,
+                                    integrator -> integrator[MESH[1, 1]] += 5.0))
+    before = SCRAM[MESH[1, 1], findfirst(==(1.5), SCRAM.t)]
+    after = first(table(field(kicked, REACTOR.rods.fuel; at=:time => 1.5)))
+    @test after.value ≈ before + 5.0 rtol = 1e-6
+end
+
+@testset "a transient has one case for each time it saved" begin
+    @test [r.time for r in table(collapse(SCRAM, FACE => maximum; versus=:time))] ==
+          unique(SCRAM.t)
+end
+
+@testset "the end of a run that stopped early is a case with no result" begin
+    @test collapse(CUT, FACE => maximum; versus=:time).missed == [(; time=5.0)]
+end
+
+@testset "a case past where a run stopped says when and why it stopped" begin
+    @test_throws "returned Terminated, and its last time is 3 s" field(
+        CUT, REACTOR.rods.fuel; at=:time => 5.0)
+end
+
+@testset "a transient's case does not change when its state machine runs again" begin
+    reactivity = REACTOR.pk.reactivity
+    late = only(Studies._instants(scram(), [4.0]))
+    Components.reset!(TRIP)
+    @test late[reactivity] == -0.05
+end
+
+@testset "a function of the solution is given a transient one time at a time" begin
+    heat_ratio(sol) = threshold_analysis(sol, REACTOR.rods.cac; chf=chfr(q_CHF_mirshak)).chf
+    rows = table(profile(SCRAM, heat_ratio; at=:time => 1.5))
+    @test [r.value for r in rows] == heat_ratio(SCRAM)[:, findfirst(==(1.5), SCRAM.t)]
+end
+
+@testset "required finds the time a transient passes a value" begin
+    hottest(sol, k) = maximum(sol[FACE, k])
+    target = (hottest(SCRAM, length(SCRAM.t)) + hottest(SCRAM, 1)) / 2
+    met = only(table(required(SCRAM, FACE => maximum; solve_for=:time, equals=target))).value
+    again = scram(; times=[0.0, met])
+    @test hottest(again, length(again.t)) ≈ target rtol = 5e-3
 end
 
 # required, on the plate.

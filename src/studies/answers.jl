@@ -42,15 +42,19 @@ end
 
 """
     profile(study, quantities...; at=Pair[], along=nothing, sigma=1.0) -> Profile
-    profile(sol, quantities...; along=nothing) -> Profile
+    profile(sol, quantities...; kwargs...) -> Profile
 
-Quantities with one value per cell, in every case `at` selects, or in one steady solution.
+Quantities with one value per cell, in every case `at` selects, or in one solution.
 
 # Arguments
 - `study`: a [`Sweep`](@ref)
-- `sol`: a steady solution, such as one from [`solve_steady`](@ref STREAM.solve_steady). It
-  has no outputs, limits or labels: a [`sweep`](@ref) with nothing swept gives one case with
-  them
+- `sol`: a solution from [`solve_steady`](@ref STREAM.solve_steady) or
+  [`solve_transient`](@ref STREAM.solve_transient). It has no outputs, limits or labels: a
+  [`sweep`](@ref) with nothing swept gives one steady case with them. A transient is a study of
+  the parameter `:time`. Each time it saved is a case, with the values after the event at the
+  time of one, and the end of its time span is a case with no result when the run stopped
+  before it. What follows a state machine is read off the machine as it is at the question, so
+  ask before the machine is reset or runs again
 - `quantities`: each a key of the sweep's outputs, a variable a solution can be indexed by,
   such as `ssys.ch.T`, or a function of the solution
 - `at`: `parameter => value` pairs, at values that were solved. A parameter left out keeps
@@ -74,8 +78,8 @@ function profile(s::Sweep, quantities...; at=Pair[], along=nothing, sigma=1.0)
     return Profile(s, rows, collect(Any, quantities), _pairs(at),
                    NamedTuple[_case(s, I) for I in missed], float(sigma))
 end
-profile(sol::NonlinearSolution, quantities...; along=nothing) =
-    profile(_as_study(sol), quantities...; along)
+profile(sol::Union{NonlinearSolution,ODESolution}, quantities...; kwargs...) =
+    profile(_as_study(sol), quantities...; kwargs...)
 
 """
     _check_distinct(quantities)
@@ -119,11 +123,14 @@ end
 
 """
     collapse(study, quantities...; versus, at=Pair[], sigma=1.0, bound=:nominal) -> Collapsed
+    collapse(sol, quantities...; versus=:time, kwargs...) -> Collapsed
 
-One number per case: the smallest margin along a channel, say, against the power.
+One number per case: the smallest margin along a channel, say, against the power, or against
+the time of a transient.
 
 # Arguments
 - `study`: a [`Sweep`](@ref)
+- `sol`: a transient solution, as for [`profile`](@ref)
 - `quantities`: each `quantity => reducer`, where the reducer is any function of the case's
   values: `:osv => minimum`, or `ssys.ch.T => last`. A quantity alone takes the reducer of its
   limit, `minimum` for [`at_least`](@ref) and `maximum` for [`at_most`](@ref). A reducer whose
@@ -143,7 +150,8 @@ and `upper` bound the result of `minimum` and `maximum`, and not of a reducer su
 
 # Throws
 - `ArgumentError`: for a quantity with neither a reducer nor a limit, or a `bound` on one with
-  no band. Also for a solution in place of a study: it has no parameter to show it against
+  no band. Also for a steady solution in place of a study: it has no parameter to show it
+  against
 """
 function collapse(s::Sweep, quantities...; versus, at=Pair[], sigma=1.0, bound=:nominal)
     solved, missed = _cases(s, at)
@@ -162,6 +170,8 @@ function collapse(s::Sweep, quantities...; versus, at=Pair[], sigma=1.0, bound=:
                      float(sigma))
 end
 
+collapse(sol::ODESolution, quantities...; kwargs...) =
+    collapse(_as_study(sol), quantities...; kwargs...)
 collapse(::NonlinearSolution, _...; _...) = throw(ArgumentError(
     "collapse needs a swept parameter to show a quantity against: ask it of a sweep"))
 
@@ -228,14 +238,14 @@ end
 
 """
     field(study, solid, quantity=solid.T; at=Pair[], sigma=1.0) -> Field
-    field(sol, solid, quantity=solid.T) -> Field
+    field(sol, solid, quantity=solid.T; kwargs...) -> Field
 
-A quantity over the cells of a solid, in one case of a study or in one steady solution, on
-the solid's own geometry.
+A quantity over the cells of a solid, in one case of a study, in one steady solution, or at
+one time of a transient, on the solid's own geometry.
 
 # Arguments
 - `study`: a [`Sweep`](@ref)
-- `sol`: a steady solution, as for [`profile`](@ref)
+- `sol`: a steady or a transient solution, as for [`profile`](@ref)
 - `solid`: a [`HeatDiffusion`](@ref STREAM.Components.HeatDiffusion) of the swept system, such
   as `ssys.cell.fuel`
 - `quantity`: as for [`profile`](@ref), with one value per cell of the solid
@@ -268,8 +278,8 @@ function field(s::Sweep, solid, quantity=solid.T; at=Pair[], sigma=1.0)
     return Field(s, rows, Any[quantity], _pairs(at), NamedTuple[], outlines,
                  cell_axes(body(solid)))
 end
-field(sol::NonlinearSolution, solid, quantity=solid.T) =
-    field(_as_study(sol), solid, quantity)
+field(sol::Union{NonlinearSolution,ODESolution}, solid, quantity=solid.T; kwargs...) =
+    field(_as_study(sol), solid, quantity; kwargs...)
 
 """
     cell_outlines(sol, body) -> Vector

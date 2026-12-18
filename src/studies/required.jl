@@ -20,15 +20,17 @@ end
 """
     required(study, quantities...; solve_for, versus=nothing, equals=nothing, at=Pair[],
              sigma=1.0, bound=:nominal) -> Required
+    required(sol, quantities...; solve_for=:time, equals, kwargs...) -> Required
 
 The value of `solve_for` at which each quantity passes its limit, at every value of `versus`:
-the power each limit allows at each flow, say.
+the power each limit allows at each flow, say, or the time a transient reaches a value.
 
 Each case is first reduced to one number, as [`collapse`](@ref) does, and the place is found
 by straight lines between the solved cases. [`binding`](@ref) then keeps the limit met first.
 
 # Arguments
 - `study`: a [`Sweep`](@ref)
+- `sol`: a transient solution, as for [`profile`](@ref). It has no limits, so it needs `equals`
 - `quantities`: each a quantity, `quantity => reducer` or `quantity => reducer => Label(...)`,
   as for [`collapse`](@ref). One with a label of its own needs `equals`
 - `solve_for`: the parameter to solve for
@@ -62,7 +64,7 @@ whose value is not finite, is left out of the curve.
 # Throws
 - `ArgumentError`: for a quantity with neither a reducer nor a limit, one with no limit, or a
   label of its own, and no `equals`, or an `at` that fixes `solve_for` or `versus`. Also for
-  a solution in place of a study, which has no parameter to solve for
+  a steady solution in place of a study, which has no parameter to solve for
 """
 function required(
     s::Sweep,
@@ -94,6 +96,8 @@ function required(
                     versus, _pairs(at), bound, float(sigma))
 end
 
+required(sol::ODESolution, quantities...; kwargs...) =
+    required(_as_study(sol), quantities...; kwargs...)
 required(::NonlinearSolution, _...; _...) = throw(ArgumentError(
     "required needs a swept parameter to solve for: ask it of a sweep"))
 

@@ -155,6 +155,60 @@ _as_study(sol) = Sweep(nothing, Any[], Vector{Float64}[], fill(sol), fill(nothin
                        Pair[], Pair[])
 
 """
+    _as_study(sol::ODESolution) -> Sweep
+
+A transient solution as a [`Sweep`](@ref) over one parameter, `:time`, with no outputs or
+limits. Its cases are the saved times, each once, and the end of the time span, which is a hole
+when the run stopped before it.
+"""
+function _as_study(sol::ODESolution)
+    times = unique([sol.t; last(sol.prob.tspan)])
+    return Sweep(nothing, Any[:time], [times], _instants(sol, times),
+                 fill(nothing, length(times)), false, Pair[],
+                 Pair[:time => Label("Time", "s")])
+end
+
+"""
+    Instant
+
+A transient solution at one saved time, indexed as a steady solution is: `case[var]` for a
+variable and `case.ps[p]` for a parameter. `getters` holds one reader for each quantity, shared
+by the instants of a run.
+"""
+struct Instant{S,U,P}
+    ssys::S
+    u::U
+    p::P
+    time::Float64  # not `t`, by which a ChannelState knows a whole transient
+    getters::Dict{Any,Any}
+end
+
+SymbolicIndexingInterface.symbolic_container(case::Instant) = case.ssys
+SymbolicIndexingInterface.state_values(case::Instant) = case.u
+SymbolicIndexingInterface.parameter_values(case::Instant) = case.p
+SymbolicIndexingInterface.current_time(case::Instant) = case.time
+Base.getindex(case::Instant, var) =
+    get!(() -> getsym(case.ssys, var), case.getters, var)(case)
+Base.getproperty(case::Instant, name::Symbol) =
+    name === :ps ? ParameterIndexingProxy(case) : getfield(case, name)
+
+"""
+    _instants(sol, times) -> Vector
+
+The cases of a transient solution at `times`, each one it saved: an [`Instant`](@ref), with the
+value after the event at the time of one, or a [`Hole`](@ref) past the last saved time.
+"""
+function _instants(sol::ODESolution, times)
+    # A copy, since a solution reads its state machines as they are now, not as it left them.
+    p, getters = deepcopy(sol.prob.p), Dict{Any,Any}()
+    stopped = Hole("the run returned $(sol.retcode), and its last time is " *
+                   "$(_number(last(sol.t))) s", nothing)
+    return [time > last(sol.t) ? stopped :
+            Instant(sol.prob.f.sys, sol.u[searchsortedlast(sol.t, time)], p, time, getters)
+            for time in times]
+end
+
+"""
     sweep(ssys, op, parameter => values...; output=nothing, check=Returns(nothing),
           uncertainties=(), limits=Pair[], labels=Pair[], solver=nothing, kwargs...) -> Sweep
 
@@ -237,7 +291,7 @@ function _check_axis(ssys, parameter, values)
     name = _fullname(parameter)
     is_parameter(ssys, parameter) || throw(ArgumentError("$name is not a parameter"))
     isempty(values) && throw(ArgumentError("$name has no values to sweep"))
-    _column(parameter) in _COLUMNS &&
+    _column(parameter) in (_COLUMNS..., :time) &&
         throw(ArgumentError("$name is the name of a column of the answers: rename it"))
 end
 
