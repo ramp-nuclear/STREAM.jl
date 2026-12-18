@@ -306,9 +306,9 @@ include("components/heat_diffusion.jl")
 include("components/point_kinetics.jl")
 export FlowPort, ThermalPort, HydraulicTwoPort, flow_relation
 export Channel, Pump, Flapper, FrictionResistor, Gravity, Resistor, VolumetricFlowResistor
-export LocalPressureDrop, Inertia, HeatExchanger, bilinear_inertia
+export LocalPressureDrop, areas, Inertia, HeatExchanger, bilinear_inertia
 export ResistorFromKnownPoint
-export ChannelAndContacts, ChannelHeatFlux, ConstantTemperature
+export ChannelAndContacts, ChannelHeatFlux, axial_gravity, ConstantTemperature
 export ConvectiveBoundary, HeatDiffusion, Slab, Cylinder, body
 export PointKinetics, point_kinetics_steady_state, U235_LAMBDA, U235_BETA_K, U235_LAMBDA_K
 export ReactivityController

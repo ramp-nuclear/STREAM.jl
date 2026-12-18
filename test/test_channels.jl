@@ -648,3 +648,13 @@ end
     @test all(sol[ssys.ch.q_wall] .< 0)
     @test sol[ssys.ch.T_ONB] == sol[ssys.ch.T_sat]
 end
+
+@testset "a channel carries the gravity it was built with" begin
+    chs = [
+        Channel(; name=:up, n=3, geometry=geom, g=G_EARTH),
+        ChannelHeatFlux(; name=:level, n=3, geometry=geom),
+        ChannelAndContacts(; name=:down, n=3, geometry=geom, g=-G_EARTH),
+    ]
+    @test axial_gravity.(chs) == [G_EARTH, 0.0, -G_EARTH]
+    @test_throws ArgumentError axial_gravity(Pump(1.0; name=:pump))
+end
