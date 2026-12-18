@@ -38,7 +38,7 @@ by straight lines between the solved cases. [`binding`](@ref) then keeps the lim
   kept, one row per value, whether it is named here or not
 - `equals`: the value to meet in place of the declared limits: a number, or
   `quantity => number` pairs
-- `at`: `parameter => value` pairs, at values that were solved
+- `at`: `parameter => value` pairs, as for [`profile`](@ref)
 - `over`: `parameter => reducer` pairs, as for [`collapse`](@ref)
 - `sigma`: how many standard deviations the band spans
 - `bound`: the curve followed to the limit: the `:nominal` one, or the `:conservative`,
@@ -88,7 +88,7 @@ function required(
     specs, labels = _with_reducer.(Ref(s), quantities), _own_label.(quantities)
     _check_distinct(first.(specs))
     starts = [I for I in CartesianIndices(s.solutions)
-              if I[walk] == 1 && all(I[d] == k for (d, k) in fixed)]
+              if I[walk] == 1 && all(I[d] in k for (d, k) in fixed)]
     others(I) = Base.structdiff(_case(s, I), NamedTuple{(_column(solve_for),)})
     limits = _result_limit.(Ref(s), first.(specs), labels)
     rows = NamedTuple[(; others(I)..., quantity=_column(q),

@@ -226,6 +226,16 @@ end
     @test [r.value for r in rows] ≈ [ALONE[WALL]; ALONE[WALL]] rtol = 1e-8
 end
 
+@testset "an answer at several values of a parameter holds those cases" begin
+    rows = table(collapse(STUDY, :rise; versus=POWER, at=[POWER => [4.0e4, 1.0e4], FLOW => 0.2]))
+    @test [r.cell_fuel_power for r in rows] == [1.0e4, 4.0e4]
+end
+
+@testset "printing an answer at several values of a parameter lists them" begin
+    answer = profile(STUDY, :wall; at=POWER => [1.0e4, 4.0e4])
+    @test occursin("at Power = 10 kW, 40 kW:", sprint(show, MIME"text/plain"(), answer))
+end
+
 @testset "a profile numbers its cells when no positions are given" begin
     rows = table(profile(STUDY, WALL; at=[POWER => 3.0e4, FLOW => 0.2]))
     @test [r.along for r in rows] == 1:4

@@ -330,10 +330,11 @@ held at one value, and the bound.
 """
 function _subtitle(a)
     s = a.study
-    held = [p => only(l) for (p, l) in zip(s.parameters, s.levels)
-            if length(l) == 1 && !any(f -> _same(first(f), p), a.at)]
-    return join(filter(!isempty, [_targets(a), _over_text(s), _describe(s, [a.at; held]),
-                                  _bound(a)]), "; ")
+    held = [filter(p -> length(last(p)) == 1, a.at);
+            [p => only(l) for (p, l) in zip(s.parameters, s.levels)
+             if length(l) == 1 && !any(f -> _same(first(f), p), a.at)]]
+    return join(filter(!isempty, [_targets(a), _over_text(s), _describe(s, held), _bound(a)]),
+                "; ")
 end
 
 """

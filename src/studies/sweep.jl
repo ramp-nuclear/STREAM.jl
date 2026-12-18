@@ -483,9 +483,10 @@ _limit(s::Sweep, key) = _lookup(s.limits, key, nothing)
 
 Parameters at their values in words, such as `Mass flow = 0.3 kg/s`.
 """
-_describe(s::Sweep, pairs) =
-    join(("$(_label(s, p).text) = $(_in_unit(_label(s, p), v; given=true))" for (p, v) in pairs),
-         ", ")
+_describe(s::Sweep, pairs) = join(map(pairs) do (p, values)
+    label = _label(s, p)
+    "$(label.text) = $(join([_in_unit(label, v; given=true) for v in values], ", "))"
+end, ", ")
 
 """
     _dimension(study, parameter) -> Int
@@ -502,18 +503,20 @@ function _dimension(s::Sweep, parameter)
 end
 
 """
-    _fixed(study, at) -> Dict{Int,Int}
+    _fixed(study, at) -> Dict
 
-The level each dimension named in `at` is held at.
+The level, or the levels, each dimension named in `at` is held at.
 """
-_fixed(s::Sweep, at) = Dict(map(_pairs(at)) do (p, value)
+_fixed(s::Sweep, at) = Dict(map(_pairs(at)) do (p, values)
     d = _dimension(s, p)
-    k = something(findfirst(==(value), s.levels[d]), findfirst(≈(value), s.levels[d]),
-                  Some(nothing))
-    isnothing(k) && throw(ArgumentError(
-        "$(_fullname(p)) = $value was not solved; its values are " *
-        join(_exactly.(s.levels[d]), ", ")))
-    d => k
+    d => map(values) do value
+        k = something(findfirst(==(value), s.levels[d]), findfirst(≈(value), s.levels[d]),
+                      Some(nothing))
+        isnothing(k) && throw(ArgumentError(
+            "$(_fullname(p)) = $value was not solved; its values are " *
+            join(_exactly.(s.levels[d]), ", ")))
+        k
+    end
 end)
 
 """
@@ -523,7 +526,7 @@ The indices of the cases `at` selects.
 """
 function _cases(s::Sweep, at)
     fixed = _fixed(s, at)
-    chosen = [I for I in CartesianIndices(s.solutions) if all(I[d] == k for (d, k) in fixed)]
+    chosen = [I for I in CartesianIndices(s.solutions) if all(I[d] in k for (d, k) in fixed)]
     return filter(I -> !_ishole(s, I), chosen), filter(I -> _ishole(s, I), chosen)
 end
 

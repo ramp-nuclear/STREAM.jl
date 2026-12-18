@@ -57,8 +57,8 @@ Quantities with one value per cell, in every case `at` selects, or in one soluti
   ask before the machine is reset or runs again
 - `quantities`: each a key of the sweep's outputs, a variable a solution can be indexed by,
   such as `ssys.ch.T`, or a function of the solution
-- `at`: `parameter => value` pairs, at values that were solved. A parameter left out keeps
-  every value
+- `at`: `parameter => value` pairs, at values that were solved, or `parameter => values` for
+  several. A parameter left out keeps every value
 - `over`: `parameter => reducer` pairs, each a parameter the answer is taken over in place of
   showing its values. `over=:time => maximum` gives the highest value each cell reaches. The
   reducer is a function of a cell's values in order of the parameter, such as `maximum` or
@@ -145,7 +145,7 @@ the time of a transient.
   result is not a value of the quantity takes a [`Label`](@ref) of its own, as in
   `:wall => argmax => Label("Hottest cell")`, and is then not compared with the limit
 - `versus`: the parameter to show it against, or a tuple of two for a map
-- `at`: `parameter => value` pairs, at values that were solved
+- `at`: `parameter => value` pairs, as for [`profile`](@ref)
 - `over`: `parameter => reducer` pairs, as for [`profile`](@ref), taken cell by cell before the
   quantity's own reducer
 - `sigma`: how many standard deviations the band spans

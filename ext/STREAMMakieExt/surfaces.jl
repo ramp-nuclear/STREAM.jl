@@ -45,10 +45,9 @@ limit.
   than one case at a point of the grid, or no finite value
 """
 function _draw_map!(ax, a, rows; contour=true)
-    s = a.study
     length(a.quantities) == 1 ||
         throw(ArgumentError("a map shows one quantity: draw each in a figure of its own"))
-    across, up = map(p -> s.levels[_dimension(s, p)], a.versus)
+    across, up = map(p -> sort(unique(getproperty.([a.rows; a.missed], _column(p)))), a.versus)
     min(length(across), length(up)) > 1 ||
         throw(ArgumentError("a map needs at least two values of each parameter"))
     columns = Tuple(_column.(a.versus))

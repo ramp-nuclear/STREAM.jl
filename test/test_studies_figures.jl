@@ -126,6 +126,8 @@ else
         ("required answer", ALLOWED),
         ("binding answer", binding(ALLOWED)),
         ("field", CELLS),
+        ("curve taken over a parameter",
+         collapse(GIVEN, :rise; versus=:power, over=:flow => maximum)),
     )
 
     @testset "a $name is drawn" for (name, answer) in EVERY
@@ -240,6 +242,26 @@ else
                                     FLOWS; limits=LIMITS)
         fig = Makie.plot(collapse(slow_left_out, :rise; versus=:power); col=:flow)
         @test count(b -> b isa Makie.Axis, fig.content) == 2
+    end
+
+    @testset "a profile at several values of a parameter has a line for each" begin
+        drawn = draw(profile(GIVEN, :wall; at=[:power => [1.0e4, 4.0e4], :flow => 0.3]))
+        @test [first(l.rows).power for l in drawn.lines] == [1.0e4, 4.0e4]
+    end
+
+    @testset "the title leaves out a parameter at several values" begin
+        fig = Makie.plot(profile(GIVEN, :wall; at=[:power => [1.0e4, 4.0e4], :flow => 0.3]))
+        @test axis_of(fig).title[] == "Flow = 0.3 kg/s"
+    end
+
+    @testset "the title says what an answer is taken over" begin
+        fig = Makie.plot(collapse(GIVEN, :rise; versus=:power, over=:flow => maximum))
+        @test axis_of(fig).title[] == "max over Flow"
+    end
+
+    @testset "a map at some values of a parameter has no case without a result" begin
+        some = collapse(GIVEN, :rise; versus=(:power, :flow), at=:power => [1.0e4, 4.0e4])
+        @test !any(isnan, draw(some).z)
     end
 
     @testset "the limit is drawn unless limit is false" begin
