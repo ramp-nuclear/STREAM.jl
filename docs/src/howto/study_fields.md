@@ -1,9 +1,8 @@
 # Show a temperature over the fuel
 
-[`field`](@ref STREAM.Studies.field) shows a quantity on the cells of a solid. It answers on one
-steady solution, with no study at all, and on one case of a
-[`sweep`](@ref STREAM.Studies.sweep), where the limits and labels declared in the sweep are
-drawn too. The examples use the plate of [A parameter
+[`field`](@ref STREAM.Studies.field) shows a quantity on the cells of a solid. It takes one
+steady solution, or one case of a [`sweep`](@ref STREAM.Studies.sweep), which also brings
+the limits and labels declared in it. The examples use the plate of [A parameter
 study](../tutorials/10_parameter_study.md) with fewer cells:
 
 ```@example fields
@@ -46,7 +45,7 @@ plot(field(sol, sys.cell.fuel))
 The cells' outlines come from the solid, so nothing has to be said about its mesh. The plate is
 1.27 mm thick and 0.6 m long, and each axis has its own scale. A solution carries no limits and
 no labels, so the colorbar is named by the variable and nothing marks a limit.
-[`profile`](@ref STREAM.Studies.profile) answers on a solution in the same way, along a channel.
+[`profile`](@ref STREAM.Studies.profile) takes a solution the same way, along a channel.
 
 ## Draw it with a limit
 
@@ -70,9 +69,9 @@ plot(hot; shade=(; alpha=0.0, spacing=8), cells=(; strokewidth=0.5, colormap=:in
 
 ## Draw one case of a study
 
-A study of several cases is drawn one case at a time. `at` picks the case, so it takes a value
-for every parameter swept. The second argument of `sweep`, the operating point every case starts
-from, is the empty list `Pair[]`, since the pump sets the flow:
+A study of several cases is drawn one case at a time. `at` picks the case, so it takes a
+value for every parameter swept. The pump sets the flow, so the operating point the cases
+start from is empty, `Pair[]`:
 
 ```@example fields
 study = sweep(sys, Pair[], power => [4.0e4, 6.0e4], flow => [0.3, 0.4];

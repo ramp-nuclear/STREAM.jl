@@ -35,10 +35,9 @@ nothing # hide
 ## Say what counts as a result
 
 A case is a hole when its solve throws or does not converge, when `output` throws, or when
-`check` returns a reason. Use `check` for a state the model solves but does not describe, such
-as boiling in a single-phase channel. The pump here sets the flow, so the cases need no starting
-values, and the second argument of `sweep`, the operating point every case starts from, is the
-empty list `Pair[]`:
+`check` returns a reason. Use `check` for a state the model solves but does not describe,
+such as boiling in a single-phase channel. The pump sets the flow, so the operating point
+the cases start from is empty, `Pair[]`:
 
 ```@example holes
 boils(sol) = any(sol[channel.T] .>= sol[channel.T_sat]) ? "the coolant boils" : nothing
@@ -127,11 +126,11 @@ answer was read from, with a row for each power:
 DataFrame(table(needed))[:, [:cell_fuel_power, :value, :from, :to, :gaps, :across_hole]]
 ```
 
-`value` is the flow at which the ratio is 1.3, or `NaN` where it does not pass it. `from` and
-`to` are the lowest and highest flow with a result at that power, so the range starts at 0.2 kg/s
-at 40 kW. `gaps` lists the flows between `from` and `to` with no result, and `across_hole` is
-true where `value` was read between two cases with a hole between them. Every hole in this
-sweep is at the end of a range, so no row has either.
+`value` is the flow at which the ratio is 1.3, or `NaN` where it does not pass it. `from`
+and `to` are the lowest and highest flow with a result at that power, so the range starts at
+0.2 kg/s at 40 kW. `gaps` lists the flows between `from` and `to` with no result, and
+`across_hole` is true where `value` was read between two cases with a hole between them.
+Every hole in this sweep is at the end of a range, so no row has either.
 
 The sweep with the case left out has a hole inside a range. Asked for the power at each flow:
 
@@ -141,9 +140,9 @@ DataFrame(table(allowed))[:, [:pump_ṁ0, :value, :from, :to, :gaps, :across_hol
 ```
 
 At 0.3 kg/s the case at 60 kW is missing, so `gaps` holds that power. The ratio passes 1.3
-between the cases on either side of it, on the dotted part of the line above, so `across_hole`
-is true. At 0.2 kg/s the cases at 70 and 80 kW boiled: they lie past `to`, so they are not in
-`gaps`.
+between the cases on either side of it, on the dotted part of the line above, so
+`across_hole` is true. At 0.2 kg/s the cases at 70 and 80 kW boiled: they lie past `to`, so
+they are not in `gaps`.
 
 The [Studies reference](../reference/studies.md) lists every question a study answers and every
 part of a figure.

@@ -36,10 +36,10 @@ nothing # hide
 
 ## Sweep with uncertain inputs
 
-`uncertainties` takes the same pairs as [`uq`](@ref STREAM.UQ.uq), explained in [Propagate input
-uncertainties](uncertainty.md). Only what `output` returns carries a band, and each case costs a
-derivative on top of its solve. The second argument of `sweep`, the operating point every case
-starts from, is the empty list `Pair[]`, since the pump sets the flow:
+`uncertainties` takes the same pairs as [`uq`](@ref STREAM.UQ.uq), explained in [Propagate
+input uncertainties](uncertainty.md). Only what `output` returns carries a band, and each
+case costs a derivative on top of its solve. The pump sets the flow, so the operating point
+the cases start from is empty, `Pair[]`:
 
 ```@example bounds
 margins(sol) = (; threshold_analysis(sol, channel; chf=chfr(q_CHF_sudo_kaminaga))...,

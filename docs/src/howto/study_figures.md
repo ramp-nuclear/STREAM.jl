@@ -33,8 +33,7 @@ power, flow, channel = sys.cell.fuel.power, sys.pump.ṁ0, sys.cell.ch
 nothing # hide
 ```
 
-The pump sets the flow, so the second argument of `sweep`, the operating point every case starts
-from, is the empty list `Pair[]`:
+The pump sets the flow, so the operating point the cases start from is empty, `Pair[]`:
 
 ```@example figures
 margins(sol) = (; threshold_analysis(sol, channel; osv=s -> q_OSV_saha_zuber(s) ./ s.q_flux)...,
@@ -61,13 +60,13 @@ The axes have the size the look gives them, 480 by 300, and the figure grows to 
 the legend. A `size` in `figure` fixes the figure instead, and the axes keep their shape, as
 large as the legend leaves room for.
 
-The `fontsize` in `figure` sets the size of all the text. The look's widths, marker sizes and
-gaps are for text of size 13 and scale with `fontsize`. A width or a size given to a layer,
-such as `lines=(; linewidth=1)`, is drawn as given.
+The `fontsize` in `figure` sets the size of all the text. The look's widths, marker sizes
+and gaps are for text of size 13 and scale with `fontsize`. A width or a size given to a
+layer, such as `lines=(; linewidth=1)`, is drawn as given.
 
-The legend at the right takes width from the axes, so a narrow figure puts it under them, with
-`legend=(; position=:bottom)`, where the entries of each block fill as many columns as the
-figure's width holds. This one is 85 mm wide, for a journal column, in 8 pt text:
+The legend at the right takes width from the axes, so a narrow figure puts it under them,
+with `legend=(; position=:bottom)`, where the entries of each block fill as many columns as
+the figure's width holds. This one is 85 mm wide, for a journal column, in 8 pt text:
 
 ```@example figures
 plot(osv; figure=(; size=(241, 250), fontsize=8), legend=(; position=:bottom))
@@ -77,10 +76,10 @@ A name or a unit that is wrong on every figure is better fixed in the `labels` o
 
 ## Choose what tells the lines apart
 
-A free parameter takes color first, then line style, then marker. While no parameter takes the
-line style, the lines told apart by color also take the look's `color_linestyles` in turn, so
-that they can be told apart without their colors. Name one to choose. With `linestyle`, the flows are drawn in one
-color with a style each:
+A free parameter takes color first, then line style, then marker. While no parameter takes
+the line style, the lines told apart by color also take the look's `color_linestyles` in
+turn, so that they can be told apart without their colors. Name one to choose. With
+`linestyle`, the flows are drawn in one color with a style each:
 
 ```@example figures
 plot(osv; linestyle=flow)

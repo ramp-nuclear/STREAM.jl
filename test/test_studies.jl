@@ -592,7 +592,7 @@ end
           [[0.0, 1.0, 2.0], [1.0]]
 end
 
-@testset "two values of one sweep equal but for rounding are one value of the merged study" begin
+@testset "values of one sweep equal but for rounding are one value when merged" begin
     merged = merge(along_p([1.0, 1.0 + 1.0e-12]), along_p([1.0 + 5.0e-13]; y=_ -> 99.0))
     @test [o.y for o in vec(merged.outputs)] == [99.0]
 end

@@ -173,7 +173,8 @@ study = sweep(ssys, Pair[], ssys.fuel.power => 1e4:1e4:8e4, ssys.pump.ṁ0 => [0
 # Arguments
 - `ssys`: compiled system from `mtkcompile`
 - `op`: operating point every case starts from, as for [`solve_steady`](@ref
-  STREAM.solve_steady)
+  STREAM.solve_steady): `name => value` pairs, or the empty `Pair[]` when the cases need no
+  starting values
 - `parameter => values`: what to sweep. A parameter of `ssys`, such as a component's or a
   design knob, and the numbers it takes. With none, the sweep is the one case `op` gives
 - `output`: a function of the solution returning a `NamedTuple` of derived quantities, each a

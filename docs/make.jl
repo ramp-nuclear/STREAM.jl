@@ -80,9 +80,10 @@ reference = [
 # A page listed here that does not exist yet is skipped, so the navigation can be written
 # ahead of the pages. A section is a title over a list of its own, skipped when none of its
 # pages exists.
-keep(pages) = Any[p for p in (title => _kept(v) for (title, v) in pages) if !isempty(last(p))]
-_kept(page::AbstractString) = isfile(joinpath(@__DIR__, "src", page)) ? page : ""
-_kept(pages::AbstractVector) = keep(pages)
+keep(pages) =
+    Any[p for p in (title => _existing(v) for (title, v) in pages) if !isempty(last(p))]
+_existing(page::AbstractString) = isfile(joinpath(@__DIR__, "src", page)) ? page : ""
+_existing(pages::AbstractVector) = keep(pages)
 
 howto = keep([
     "Overview" => "howto/index.md",

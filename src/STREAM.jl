@@ -514,8 +514,7 @@ The code reads in this order. `sweep.jl` solves the grid and holds the limits an
 turned around. `drawing.jl` declares the drawing functions with their docstrings and no
 methods: the extension `STREAMMakieExt` gives them their methods when a Makie backend is
 loaded, as `STREAMMeasurementsExt` does for [`UQ.measurements`](@ref STREAM.UQ.measurements).
-Declared here, they are exported and documented with the rest of the module whether Makie is
-loaded or not, and a call without it is a `MethodError`.
+Without a Makie backend they have no methods.
 """
 module Studies
 using ModelingToolkit: Symbolics, unknowns

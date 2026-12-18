@@ -202,7 +202,7 @@ else
         @test allunique(l.linestyle for l in draw(BY_POWER).lines)
     end
 
-    @testset "lines told apart by color are solid when the look gives color the solid style" begin
+    @testset "lines told apart by color are solid when color_linestyles is [:solid]" begin
         saved = look()
         look!(; color_linestyles=[:solid])
         drawn = draw(many)
@@ -383,7 +383,8 @@ else
         @test bar.size[] ≈ look().colorbar.size / 2
     end
 
-    # One case at the highest power and flow, alone in its figure, so that its points are marked.
+    # One case at the highest power and flow, alone in its figure, so that its points are
+    # marked.
     hottest = profile(GIVEN, :wall; at=[:flow => 0.3, :power => 4.0e4])
 
     @testset "a marker size given to the lines sizes the marks on them" begin
@@ -760,7 +761,7 @@ else
         @test clear_of(!=(2), at_most(4.0)).high == [1.0, 1.0]
     end
 
-    @testset "where the safe side is above, a value with no result is shaded with those below" begin
+    @testset "safe above, a value with no result is shaded with those below it" begin
         @test clear_of(!=(4), at_least(2.0)).low == [5.0, 5.0]
     end
 

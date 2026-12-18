@@ -285,10 +285,10 @@ end
 """
     _band!(ax, drawn; alpha, inner_alpha, split, barwidth)
 
-The `band` layer, on a sweep with uncertainties: the band of each line, a range bar `barwidth`
-wide where it is known at one point alone, and with `split` the systematic part inside it. A line whose band
-has no width is left without one. Where a point has a value and no band, as on a `Required`
-whose edges meet no limit in the solved range, the legend says so.
+The `band` layer, on a sweep with uncertainties: the band of each line, a range bar
+`barwidth` wide where it is known at one point alone, and with `split` the systematic part
+inside it. A line whose band has no width is left without one. Where a point has a value and
+no band, as on a `Required` whose edges meet no limit in the solved range, the legend says so.
 """
 function _band!(ax, d::DrawnLines; given...)
     d.answer.study.banded || return
