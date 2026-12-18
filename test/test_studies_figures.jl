@@ -211,6 +211,47 @@ else
         @test axis_of(Makie.plot(BY_POWER; axis=(; title="Mine"))).title[] == "Mine"
     end
 
+    # The size of a figure and of its axes, once Makie has laid it out.
+    function laid_out(fig)
+        Makie.colorbuffer(fig)
+        return fig
+    end
+    width_height(scene) = Tuple(Makie.widths(scene.viewport[]))
+    shape(ax) = /(width_height(ax.scene)...)
+    with_and_without_legend(; kwargs...) =
+        [laid_out(Makie.plot(BY_POWER; legend, kwargs...)) for legend in (true, false)]
+
+    @testset "a legend at the right leaves the axes their size" begin
+        with, without = with_and_without_legend()
+        @test width_height(axis_of(with).scene) == width_height(axis_of(without).scene)
+    end
+
+    @testset "a legend at the right widens the figure" begin
+        with, without = with_and_without_legend()
+        @test first(width_height(with.scene)) > first(width_height(without.scene))
+    end
+
+    @testset "a figure given a size keeps it" begin
+        fig = laid_out(Makie.plot(BY_POWER; figure=(; size=(600, 360))))
+        @test width_height(fig.scene) == (600, 360)
+    end
+
+    @testset "the axes of a figure given a size keep the look's shape" begin
+        fig = laid_out(Makie.plot(BY_POWER; figure=(; size=(600, 360))))
+        @test shape(axis_of(fig)) ≈ /(look().size.lines...) rtol = 0.01
+    end
+
+    @testset "every panel has the look's shape" begin
+        fig = laid_out(Makie.plot(BY_POWER; col=:flow))
+        panels = filter(b -> b isa Makie.Axis, fig.content)
+        @test all(ax -> shape(ax) ≈ /(look().size.panel...), panels)
+    end
+
+    @testset "the figure's fontsize sizes the legend's text" begin
+        fig = Makie.plot(BY_POWER; figure=(; fontsize=8))
+        @test only(filter(b -> b isa Makie.Legend, fig.content)).labelsize[] == 8
+    end
+
     @testset "$what is an error that names it" for (what, message, call) in (
         ("a layer keyword the layer does not take",
          "shade has no alhpa; it takes color, alpha",

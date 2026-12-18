@@ -11,7 +11,9 @@ against two, and the solid's own cells for a [`Field`](@ref STREAM.Studies.Field
   `:quantity`. What varies and is not named takes the next free one
 - `col`: the parameter, or `:quantity`, that gives each of its values a panel
 - `figure`, `axis`: attributes for Makie's `Figure` and `Axis`, which replace what the answer
-  would write: `axis=(; title="Margin", yscale=log10)`
+  would write: `axis=(; title="Margin", yscale=log10)`. The figure is as large as its axes, of
+  the look's `size`, and its keys need; `figure=(; size)` fixes it, and the axes then keep
+  their shape inside it
 - `layers`: one keyword for each thing drawn. It takes `false` to leave the layer out, `true`
   to draw it as [`look`](@ref STREAM.Studies.look) says, or a `NamedTuple` of changes to that
 
@@ -51,9 +53,11 @@ function Makie.plot(
     _check_rows(a)
     return with_theme(study_theme()) do
         panels = _panels(a, col)
-        fig = Figure(; size=_size(a, col, length(panels)), look().figure..., figure...)
+        given = merge(look().figure, figure)
+        fig = Figure(; given...)
+        shape = _shape(_size(a, col), given)
         axes = map(enumerate(panels)) do (k, panel)
-            Axis(fig[1, k]; _axis(a, panel.title, k)..., axis...)
+            Axis(fig[1, k]; shape..., _axis(a, panel.title, k)..., axis...)
         end
         length(axes) > 1 && linkaxes!(axes...)
         drawn = map(axes, panels) do ax, panel
@@ -69,7 +73,8 @@ function Makie.plot(
         end
         _keys!(fig, drawn, _layer(:colorbar, colorbar), _layer(:legend, legend))
         isnothing(col) || isempty(_subtitle(a)) || Makie.Label(
-            fig[0, 1:length(axes)], _subtitle(a); color=look().ink, fontsize=13)
+            fig[0, 1:length(axes)], _subtitle(a); color=look().ink)
+        haskey(given, :size) || resize_to_layout!(fig)
         return fig
     end
 end
@@ -214,16 +219,24 @@ function _told_by(a, key)
 end
 
 """
-    _size(answer, col, n) -> (width, height)
+    _size(answer, col) -> (width, height)
 
-The size of a figure: from the look, or with `col` wide enough for `n` panels.
+The size of each axis of a figure, from the look: that of a figure of lines or a map, of a
+field, or with `col`, of one panel.
 """
-_size(_, ::Nothing, _) = look().size.lines
-_size(::Field, ::Nothing, _) = look().size.field
-function _size(_, _, n)
-    width, height = look().size.panel
-    return (140 + width * n, height)
-end
+_size(_, ::Nothing) = look().size.lines
+_size(::Field, ::Nothing) = look().size.field
+_size(_, _) = look().size.panel
+
+"""
+    _shape(size, figure) -> NamedTuple
+
+The attributes that give an axis its `size`, `(width, height)`. In a figure whose attributes
+`figure` give it a size of its own, the axis takes the shape of `size` alone, as large as its
+place allows.
+"""
+_shape((width, height), figure) =
+    haskey(figure, :size) ? (; aspect=AxisAspect(width / height)) : (; width, height)
 
 """
     _axis(answer, title, k) -> NamedTuple

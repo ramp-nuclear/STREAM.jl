@@ -51,12 +51,18 @@ plot(osv)
 ## Text, scales and size
 
 `axis` and `figure` go to Makie's `Axis` and `Figure` as they are, and replace what the answer
-would have written. Here they add a title, put the ratio on a log scale and make the figure
-smaller:
+would have written. Here they add a title and put the ratio on a log scale:
 
 ```@example figures
-plot(osv; axis=(; title="Margin to significant void", yscale=log10, yticks=[1, 2, 5, 10]),
-     figure=(; size=(600, 360)))
+plot(osv; axis=(; title="Margin to significant void", yscale=log10, yticks=[1, 2, 5, 10]))
+```
+
+The axes have the size the look gives them, 480 by 300, and the figure grows to fit them and
+the legend. A `size` in `figure` fixes the figure instead, and the axes keep their shape, as
+large as the legend leaves room for. Its `fontsize` sets the size of all the text:
+
+```@example figures
+plot(osv; figure=(; size=(600, 300), fontsize=11))
 ```
 
 A name or a unit that is wrong on every figure is better fixed in the `labels` of the sweep.

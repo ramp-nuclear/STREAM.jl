@@ -18,8 +18,11 @@ one there, so `look!(; shade=(; alpha=0.15))` keeps the rest of the shading.
 - `ramp`: the colormap of maps and fields, and of lines that differ by a number
 - `ink`: the color of the text, and of the marks in the legend
 - `linestyles`, `markers`: what tells lines apart once color is taken
-- `size`: the size of a figure of `lines` or a map, of a `field`, and of one `panel`
-- `figure`, `axis`: attributes for every Makie `Figure` and `Axis`
+- `size`: the size of the axes, `(width, height)`, of a figure of `lines` or a map, of a
+  `field`, and of each `panel` of several. A figure grows to fit its axes and its keys; when
+  it is given a size of its own, the axes keep this shape inside it
+- `figure`, `axis`: attributes for every Makie `Figure` and `Axis`. The `fontsize` of `figure`
+  sets the size of all the text
 - `lines`, `bridge`, `band`, `limit`, `shade`, `crossing`, `unmet`, `holes`, `contour`, `cells`,
   `colorbar`, `legend`: the layers of `plot(answer)`, each with the keywords it takes
 
@@ -51,7 +54,8 @@ where the limits are met.
 - `label`: `true` for the quantity and its value, `false`, or a text
 - `inline`: on a profile or a curve, whether to write the label beside the line rather than
   in the legend
-- `linestyle`, `linewidth`, `fontsize`: as in Makie
+- `linestyle`, `linewidth`: as in Makie
+- `fontsize`: of the label, `nothing` for that of the figure's text
 """
 function limit! end
 
@@ -78,8 +82,9 @@ function shade! end
     crossings!(ax, drawn; linestyle, linewidth, markersize, label, fontsize)
 
 Mark where each curve of a [`Profile`](@ref) or a [`Collapsed`](@ref) meets its limit, with a
-line down to the axis and, unless `label` is `false`, the value there. The mark is open where the
-place is read across a case with no result.
+line down to the axis and, unless `label` is `false`, the value there, in text of size
+`fontsize`, or of the figure's text for `nothing`. The mark is open where the place is read
+across a case with no result.
 """
 function crossings! end
 

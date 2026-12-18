@@ -348,7 +348,8 @@ end
 # its safe side.
 function Studies.limit!(ax, d::DrawnLines; given...)
     layer = _layer(:limit, values(given))
-    (; linestyle, linewidth, label, fontsize) = layer
+    (; linestyle, linewidth, label) = layer
+    fontsize = _fontsize(ax, layer)
     for (; limit, y, color, text) in _limit_lines(d, layer, haskey(given, :color))
         hlines!(ax, y; color, linestyle, linewidth)
         label === false && continue
@@ -474,7 +475,8 @@ end
 # and, with `label`, the value of the place.
 function Studies.crossings!(ax, d::DrawnLines{<:Union{Profile,Collapsed}}; given...)
     layer = _layer(:crossing, values(given))
-    (; linestyle, linewidth, markersize, fontsize) = layer
+    (; linestyle, linewidth, markersize) = layer
+    fontsize = _fontsize(ax, layer)
     (; bottom) = _edges(ax)
     for (; quantity, color, x, y) in d.lines
         limit = _drawn_limit(d.answer, quantity)
