@@ -70,8 +70,9 @@ Mark the unsafe side of the declared limits, with a tint of strength `alpha` and
 On a [`Required`](@ref) what is left clear is known to be safe: every quantity was solved there
 and is within its limit. Everything else is shaded: the values of `solve_for` past the range
 that was solved, and, where a quantity gave no result or passes its limit more than once, every
-value. The axis of `versus` ends at the first and the last value swept, and an axis given wider
-limits shades the values past them too. The legend says "unsafe or not known", or
+value. The shading spans the values of `versus` from the first swept to the last: the axis
+past them, in its margins or in wider limits given to it, is left blank, since nothing was
+swept there. The legend says "unsafe or not known", or
 "unsafe" alone when a quantity is safe nowhere at every value of `versus`.
 
 # Throws

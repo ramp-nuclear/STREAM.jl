@@ -249,21 +249,7 @@ function _axis(a, title, k)
     grid(key) = get(look().axis, key, _islines(a))
     return (; title, xlabel=_axis_text(x), ylabel=k == 1 ? _axis_text(y) : "",
             yticklabelsvisible=k == 1, xgridvisible=grid(:xgridvisible),
-            ygridvisible=grid(:ygridvisible), _swept_range(a)...)
-end
-
-"""
-    _swept_range(answer) -> NamedTuple
-
-The axis attributes that end the x axis of a `Required` at the first and the last value of
-`versus`, so that it shows no value that was not swept. Other answers keep Makie's margins.
-"""
-_swept_range(_) = (;)
-function _swept_range(a::Required)
-    low, high = extrema(getproperty.(a.rows, _x_column(a))) .* first(_axes(a)).scale
-    # A hair wider, so that rounding does not drop a tick at either end.
-    hair = 1.0e-9 * (high - low)
-    return low < high ? (; limits=((low - hair, high + hair), nothing)) : (;)
+            ygridvisible=grid(:ygridvisible))
 end
 
 """

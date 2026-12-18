@@ -533,16 +533,18 @@ else
         @test last.(below[2][]) ≈ [10, 10]
     end
 
-    @testset "the values of versus past those swept are shaded" begin
+    @testset "nothing is shaded past the first and the last value of versus swept" begin
         ax = new_axis(; limits=((0, 1), nothing))
-        drawn = Makie.plot!(ax, required_of(row(0.2, 3.0e4, :below), row(0.3, 2.0e4, :below)))
-        boxes = [p[1][] for p in added!(shade!, ax, drawn) if p isa Makie.Poly]
-        @test reduce(vcat, [[minimum(b)[1], maximum(b)[1]] for b in boxes]) ≈ [0, 0.2, 0.3, 1]
+        answer = required_of(row(0.2, NaN, :nowhere), row(0.3, 2.0e4, :below),
+                             row(0.4, NaN, :nowhere))
+        boxes = [p[1][] for p in added!(shade!, ax, Makie.plot!(ax, answer))]
+        @test minimum(b -> minimum(b)[1], boxes) ≈ 0.2
+        @test maximum(b -> maximum(b)[1], boxes) ≈ 0.4
     end
 
-    @testset "the axis of versus on a required figure ends at the first and last swept value" begin
-        ax = axis_of(laid_out(Makie.plot(ALLOWED)))
-        @test collect(extrema(ax.finallimits[])[i][1] for i in 1:2) ≈ [0.2, 0.3]
+    @testset "the axis of versus on a required figure reaches past the values swept" begin
+        low, high = extrema(axis_of(laid_out(Makie.plot(ALLOWED; shade=true))).finallimits[])
+        @test first(low) < 0.2 && first(high) > 0.3
     end
 
     @testset "the legend of a required answer's shading says it is unsafe or not known" begin

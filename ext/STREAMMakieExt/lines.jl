@@ -404,24 +404,20 @@ function Studies.shade!(ax, d::DrawnLines; given...)
     end
 end
 
-# Everything but the region `_clear_region` finds, which is known to be safe. Between two
-# neighbouring values of `versus` where both have such a region, the edge of the shading runs
-# straight from one to the other. Next to a value with none, the strip between them is shaded
-# from the bottom of the axis to the top, and so is the axis past the first and the last value,
-# where an axis given wider limits shows it.
+# Everything between the first and the last value of `versus` but the region `_clear_region`
+# finds, which is known to be safe. Between two neighbouring values of `versus` where both have
+# such a region, the edge of the shading runs straight from one to the other. Next to a value
+# with none, the strip between them is shaded from the bottom of the axis to the top. Past the
+# first and the last value nothing is drawn.
 function Studies.shade!(ax, d::DrawnLines{<:Required}; given...)
     color = _hatch(_layer(:shade, values(given)))
     (; x, low, high, known) = _clear_region(d)
-    (; left, right, bottom, top) = _edges(ax)
+    (; bottom, top) = _edges(ax)
     clear = .!isnan.(low)
-    function across(from, to)
-        box = lift((f, t, b, h) -> Rect2f(f, b, max(t - f, 0), h - b), from, to, bottom, top)
-        _behind!(poly!(ax, box; color, FOLLOWS...), 10)
-    end
-    across(left, Observable(first(x)))
-    across(Observable(last(x)), right)
     for k in eachindex(x)[1:(end - 1)]
-        clear[k] && clear[k + 1] || across(Observable(x[k]), Observable(x[k + 1]))
+        clear[k] && clear[k + 1] && continue
+        box = lift((b, h) -> Rect2f(x[k], b, x[k + 1] - x[k], h - b), bottom, top)
+        _behind!(poly!(ax, box; color, FOLLOWS...), 10)
     end
     for run in filter(r -> length(r) > 1, _runs(clear))
         level(y) = fill(y, length(run))
