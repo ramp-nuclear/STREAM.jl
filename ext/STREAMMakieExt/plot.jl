@@ -105,26 +105,82 @@ The keywords of `plot!` for what an answer is drawn as.
 _keywords(a) = _ismap(a) ? (:contour,) : (:color, :linestyle, :marker, :lines, :bridge, :band)
 _keywords(::Field) = (:cells,)
 
+"""
+    _check_rows(answer)
+
+Throw an `ArgumentError` when an answer has no rows to draw.
+"""
 _check_rows(a) =
     isempty(a.rows) && throw(ArgumentError("there is nothing to draw: no case has a result"))
 
 """
     Drawn
 
-What `plot!` drew into one axis, which the other layers read so that they agree with it. Each
-keeps the `answer`, and in `notes` the legend entries of the layers added so far.
+What `plot!` drew into one axis, which the other layers read so that they agree with it:
+[`DrawnLines`](@ref), [`DrawnMap`](@ref) or [`DrawnField`](@ref). Each keeps the `answer`, the
+`rows` drawn, and in `notes` the legend entries of the layers added so far, as
+`element => text` pairs.
 """
 abstract type Drawn end
 
+"""
+    _note!(drawn, element, text)
+
+Add a legend entry to the notes of `drawn`. The legend shows each text once, so a layer notes
+its entry for every mark it draws.
+"""
 _note!(d::Drawn, element, text) = push!(d.notes, element => text)
 
+"""
+    _add!(layer!, ax, drawn, given)
+
+Call a layer function as a keyword of `plot` asks: not at all for `false`, or with the changes
+`given`.
+"""
+_add!(layer!, ax, drawn, given::Bool) = given && layer!(ax, drawn)
+_add!(layer!, ax, drawn, given::NamedTuple) = layer!(ax, drawn; given...)
+_add!(_, _, _, given) = throw(ArgumentError(
+    "a layer takes false, true or a NamedTuple of changes, not $(repr(given))"))
+
+"""
+    _drawn_limit(answer, column) -> Limit or nothing
+
+The limit of the quantity in `column`, or `nothing` when what is drawn is not a value of the
+quantity, such as a position.
+"""
+_drawn_limit(a, column) = _limit(a.study, _quantity(a, column))
+function _drawn_limit(a::Union{Collapsed,Required}, column)
+    k = findfirst(q -> _column(q) === column, a.quantities)
+    return _result_limit(a.study, a.quantities[k], a.labels[k])
+end
+
+"""
+    _nothing_to_shade()
+
+Throw the error of `shade!` on a figure where nothing drawn has a limit.
+"""
+_nothing_to_shade() = throw(ArgumentError(
+    "nothing drawn has a limit, so there is no unsafe side to shade: declare one in the " *
+    "sweep, for a result with no label of its own"))
+
+"""
+    _ismap(answer) -> Bool
+    _islines(answer) -> Bool
+
+Whether an answer is drawn as a map, a `Collapsed` against two parameters, or as lines. A
+`Field` is neither.
+"""
 _ismap(::AbstractAnswer) = false
 _ismap(a::Collapsed) = length(a.versus) == 2
 _islines(a::AbstractAnswer) = !_ismap(a)
 _islines(::Field) = false
 
 """
-    _panels(answer, col) -> Vector of (; title, rows)
+    _panels(answer, col) -> Vector{<:NamedTuple}
+
+The panels of a figure, `(; title, rows)` each: one with every row and no `col`, else one for
+each value of the parameter or `:quantity` that `col` names, in order. A value of a parameter
+whose every case has no result keeps its panel, with no rows.
 """
 _panels(a, ::Nothing) = [(; title=_subtitle(a), a.rows)]
 function _panels(a, col)
@@ -137,6 +193,11 @@ function _panels(a, col)
              rows=filter(r -> r[column] == level, a.rows)) for level in levels]
 end
 
+"""
+    _missed(answer) -> Vector{<:NamedTuple}
+
+The cases of an answer with no result. A `Required` keeps them as rows of its own.
+"""
 _missed(a) = a.missed
 _missed(::Required) = NamedTuple[]
 
@@ -152,6 +213,11 @@ function _told_by(a, key)
     return column
 end
 
+"""
+    _size(answer, col, n) -> (width, height)
+
+The size of a figure: from the look, or with `col` wide enough for `n` panels.
+"""
 _size(_, ::Nothing, _) = look().size.lines
 _size(::Field, ::Nothing, _) = look().size.field
 function _size(_, _, n)
@@ -171,6 +237,13 @@ function _axis(a, title, k)
 end
 
 """
+    _axis_text(label) -> String
+
+The text of a label on an axis or a legend title, with its unit in brackets.
+"""
+_axis_text(l::Label) = isempty(l.unit) ? l.text : "$(l.text) [$(l.unit)]"
+
+"""
     _axes(answer) -> (x, y)
 
 The [`Label`](@ref STREAM.Studies.Label)s of the two axes.
@@ -186,6 +259,11 @@ function _axes(a::Profile)
     return x, _value_label(a)
 end
 
+"""
+    _versus(answer::Required) -> parameter
+
+The parameter a `Required` is drawn against, which it must have been asked with.
+"""
 _versus(a::Required) = isnothing(a.versus) ?
     throw(ArgumentError("pass versus to required, to draw its answer against a parameter")) :
     a.versus
@@ -203,6 +281,12 @@ function _value_label(a)
     return Label(join((l.text for l in labels), ", "), first(labels).unit, first(labels).scale)
 end
 
+"""
+    _value_labels(answer) -> Vector{Label}
+
+The label of each quantity of an answer: its own, or, on a `Collapsed`, the quantity's with the
+name of its reducer in front.
+"""
 _value_labels(a) = [_label(a.study, q) for q in a.quantities]
 _value_labels(a::Collapsed) = map(a.quantities, a.reducers, a.labels) do q, reducer, own
     isnothing(own) || return own
@@ -210,6 +294,12 @@ _value_labels(a::Collapsed) = map(a.quantities, a.reducers, a.labels) do q, redu
     return Label(_reducer_text(reducer) * text, unit, scale)
 end
 
+"""
+    _reducer_text(reducer) -> String
+
+The name of a reducer as it goes in front of a quantity, as `"max "`. An anonymous function has
+none.
+"""
 function _reducer_text(f)
     f === identity && return ""
     f === minimum && return "min "
@@ -230,12 +320,22 @@ function _subtitle(a)
     return join(filter(!isempty, [_targets(a), _describe(s, [a.at; held]), _bound(a)]), "; ")
 end
 
+"""
+    _targets(answer) -> String
+
+The values a `Required` meets, such as `Coolant rise = 20 K`. Other answers have none.
+"""
 _targets(_) = ""
 _targets(a::Required) = join(unique(map(a.rows) do r
     label = _result_label(a, r.quantity)
     "$(label.text) = $(_in_unit(label, r.target; given=true))"
 end), ", ")
 
+"""
+    _bound(answer) -> String
+
+Which curve the values follow when it is not the nominal one, such as `upper bound, 2σ`.
+"""
 _bound(_) = ""
 _bound(a::Union{Collapsed,Required}) =
     a.bound === :nominal ? "" :
@@ -270,15 +370,20 @@ function _keys!(fig, drawn, colorbar, legend)
     end
 end
 
+"""
+The `position`s of a legend inside the axis, and the alignment each gives it.
+"""
 const INSIDE =
     (; lt=(:left, :top), lb=(:left, :bottom), rt=(:right, :top), rb=(:right, :bottom))
 
+# A figure with nothing to explain gets no legend.
 function Studies.legend!(position, blocks; kwargs...)
     isempty(blocks) || Legend(position, getproperty.(blocks, :elements),
                               getproperty.(blocks, :texts), getproperty.(blocks, :title);
                               kwargs...)
 end
 
+# What tells the lines apart comes first, then the notes of the layers, each text once.
 function Studies.legend_blocks(drawn::Drawn...)
     notes = unique(last, [note for d in drawn for note in d.notes])
     layers = (; title="", elements=first.(notes), texts=last.(notes))
@@ -288,6 +393,7 @@ end
 """
     _told_apart(drawn) -> Vector{<:NamedTuple}
 
-The legend blocks of what the lines are told apart by.
+The legend blocks of what the lines are told apart by. A map or a field has none, since its
+color bar says what its colors are.
 """
 _told_apart(_) = []

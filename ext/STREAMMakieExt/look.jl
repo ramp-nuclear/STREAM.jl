@@ -1,4 +1,8 @@
-# The colors follow Python's stream.viz.
+"""
+The look every figure starts from, which [`look!`](@ref STREAM.Studies.look!) changes: one entry
+per layer, and the colors, styles and sizes they share. The colors follow Python's
+`stream.viz`.
+"""
 const LOOK = Ref{NamedTuple}((;
     palette=["#2980b9", "#1abc9c", "#e67e22", "#8e44ad", "#7f8c8d", "#2c3e50"],
     ramp=Reverse(:viridis),
@@ -41,6 +45,16 @@ function Studies.look!(; changes...)
     end
 end
 
+"""
+    _changed(name, known, new) -> entry
+
+The entry `name` of the look once `new` changes it: a `NamedTuple` is merged into the one
+`known`, and anything else replaces it.
+
+# Throws
+- `ArgumentError`: for a keyword the entry does not have, unless it goes on to Makie, or for
+  something other than a `NamedTuple` given to an entry that is one
+"""
 _changed(_, _, new) = new
 _changed(name, ::NamedTuple, new) =
     throw(ArgumentError("$name takes a NamedTuple of changes, not $(repr(new))"))
@@ -60,33 +74,7 @@ What to draw a layer with: its entry in the look for `true`, that entry with cha
 _layer(name, given::Bool) = given ? look()[name] : nothing
 _layer(name, given) = _changed(name, look()[name], given)
 
-"""
-    _drawn_limit(answer, column) -> Limit or nothing
-
-The limit of the quantity in `column`, or `nothing` when what is drawn is not a value of the
-quantity, such as a position.
-"""
-_drawn_limit(a, column) = _limit(a.study, _quantity(a, column))
-function _drawn_limit(a::Union{Collapsed,Required}, column)
-    k = findfirst(q -> _column(q) === column, a.quantities)
-    return _result_limit(a.study, a.quantities[k], a.labels[k])
-end
-
-_nothing_to_shade() = throw(ArgumentError(
-    "nothing drawn has a limit, so there is no unsafe side to shade: declare one in the " *
-    "sweep, for a result with no label of its own"))
-
-"""
-    _add!(layer!, ax, drawn, given)
-
-Call a layer function as a keyword of `plot` asks: not at all for `false`, or with the changes
-`given`.
-"""
-_add!(layer!, ax, drawn, given::Bool) = given && layer!(ax, drawn)
-_add!(layer!, ax, drawn, given::NamedTuple) = layer!(ax, drawn; given...)
-_add!(_, _, _, given) = throw(ArgumentError(
-    "a layer takes false, true or a NamedTuple of changes, not $(repr(given))"))
-
+# The axis and legend entries of the look, as a theme. `position` is not a Legend attribute.
 function Studies.study_theme()
     (; ink, axis, legend) = look()
     return Theme(;
@@ -117,5 +105,3 @@ function _hatch(layer)
     return Makie.Pattern('/'; width=linewidth, tilesize=(spacing, spacing),
                          linecolor=(color, hatch_alpha), backgroundcolor=(color, alpha))
 end
-
-_axis_text(l::Label) = isempty(l.unit) ? l.text : "$(l.text) [$(l.unit)]"

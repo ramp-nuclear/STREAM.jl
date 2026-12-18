@@ -1,6 +1,7 @@
 """
-The two loops several test files solve. A file that needs them includes this one behind
-`@isdefined(build_loop)`, so it runs on its own as well as from `runtests.jl`.
+The two loops several test files solve, and a sweep of given outputs that the studies' tests
+ask questions of. A file that needs them includes this one behind `@isdefined(build_loop)`, so
+it runs on its own as well as from `runtests.jl`.
 """
 
 using ModelingToolkit
@@ -80,4 +81,20 @@ function build_loop_pk(ctrl; n=7, nz=7, nx=2, T_inlet=20.0, P0=1.0, feedback=not
     # Every temperature, ports and contacts too: left at the connector default of 26.85 °C, a
     # loop with feedback would start off critical.
     return ssys, uniform(ssys, T_inlet, :T)
+end
+
+"""
+    given_sweep(outputs, parameter => values...; limits=Pair[], labels=Pair[]) -> Sweep
+
+A [`Sweep`](@ref STREAM.Studies.Sweep) whose cases are not solved: `outputs(values...)` gives
+the outputs of the case at those parameter values, as a `NamedTuple`, or a `String`, the reason
+the case has no result. The parameters are `Symbol`s, so the answers' columns are their names.
+"""
+function given_sweep(outputs, axes::Pair...; limits=Pair[], labels=Pair[])
+    levels = [sort(collect(Float64, last(a))) for a in axes]
+    given = map(values -> outputs(values...), Iterators.product(levels...))
+    solutions = [g isa String ? STREAM.Studies.Hole(g, nothing) : :given for g in given]
+    results = [g isa String ? nothing : g for g in given]
+    return STREAM.Studies.Sweep(nothing, Any[first.(axes)...], levels, solutions, results, false,
+                                Pair[limits...], Pair[labels...])
 end
