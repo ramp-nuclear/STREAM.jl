@@ -1,0 +1,528 @@
+using Test
+using STREAM
+using STREAM.Studies
+
+@isdefined(build_loop) || include("fixtures.jl")
+
+if Base.find_package("CairoMakie") === nothing
+    @warn "CairoMakie is not installed in this environment, so the figures are not tested"
+else
+    # What a figure must show, checked on what the extension hands to Makie: the lines and
+    # layers `plot!` returns, and the plots in the axis. How a figure looks, its colors, texts
+    # and positions, is not checked here.
+    using CairoMakie: CairoMakie, Makie
+
+    const FIGURES = Base.get_extension(STREAM, :STREAMMakieExt)
+
+    # Made-up outputs over the power and the flow, so that each figure below is drawn from
+    # numbers known in advance: the rise falls with the flow, and the wall does not.
+    plate(power, flow) =
+        (; rise=power / (4500 * flow), wall=[50.0 + power / 500 * k / 4 for k in 1:4])
+    const POWERS, FLOWS = :power => [1.0e4, 2.0e4, 3.0e4, 4.0e4], :flow => [0.2, 0.3]
+    const LIMITS = [:rise => at_most(20.0), :wall => at_most(90.0), :T => at_most(60.0)]
+    const LABELS = [:power => Label("Power", "kW", 1e-3), :flow => Label("Flow", "kg/s"),
+                    :rise => Label("Coolant rise", "K")]
+
+    const GIVEN = given_sweep(plate, POWERS, FLOWS; limits=LIMITS, labels=LABELS)
+    # The case at 30 kW and 0.2 kg/s has no result.
+    const HOLED = given_sweep((p, f) -> (p, f) == (3.0e4, 0.2) ? "left out" : plate(p, f),
+                              POWERS, FLOWS; limits=LIMITS, labels=LABELS)
+    # The cases at the highest powers have no result, so the lines end in holes.
+    const DRY = given_sweep((p, f) -> p / (4500 * f) > 25 ? "too hot" : plate(p, f), POWERS,
+                            FLOWS; limits=LIMITS, labels=LABELS)
+
+    const BY_POWER = collapse(GIVEN, :rise; versus=:power)
+    const MAP = collapse(GIVEN, :rise; versus=(:power, :flow))
+    const ALLOWED = required(GIVEN, :rise, :wall; solve_for=:power, versus=:flow)
+    const OUTLET = :rise => last => Label("Outlet rise", "K")
+
+    new_axis(; kwargs...) = Makie.Axis(Makie.Figure()[1, 1]; kwargs...)
+    draw(answer; kwargs...) = Makie.plot!(new_axis(), answer; kwargs...)
+    axis_of(fig) = first(filter(b -> b isa Makie.Axis, fig.content))
+    legend_texts(drawn) = reduce(vcat, (b.texts for b in legend_blocks(drawn)); init=String[])
+    plots_of(T, ax) = filter(p -> p isa T, ax.scene.plots)
+    count_of(T, ax) = length(plots_of(T, ax))
+
+    """
+        added!(layer!, ax, drawn; kwargs...) -> Vector
+
+    The plots `layer!` adds to an axis that already holds `drawn`.
+    """
+    function added!(layer!, ax, drawn; kwargs...)
+        before = length(ax.scene.plots)
+        layer!(ax, drawn; kwargs...)
+        return ax.scene.plots[(before + 1):end]
+    end
+
+    # A row of a `Required` at a flow. The swept powers are 10 to 40 kW.
+    row(flow, value, safe; quantity=:rise, from=1.0e4, to=4.0e4, beyond=:none, target=20.0,
+        crossings=[value], across_hole=false) =
+        (; flow, quantity, target, value, safe, crossings, from, to, beyond, across_hole,
+         lower=NaN, upper=NaN)
+    wall(args...; kwargs...) = row(args...; quantity=:wall, target=90.0, kwargs...)
+
+    """
+        required_of(rows...) -> Required
+
+    The answer of `required` that holds `rows`, for the power against the flow.
+    """
+    function required_of(rows...)
+        quantities = Any[unique(r.quantity for r in rows)...]
+        labels = Any[nothing for _ in quantities]
+        return Required(GIVEN, NamedTuple[rows...], quantities, labels, :power, :flow, Pair[],
+                        :nominal, 1.0)
+    end
+    region(rows...) = FIGURES._clear_region(draw(required_of(rows...)))
+
+    """
+        map_of(z; limit=at_most(1.5)) -> Collapsed
+
+    A map of the matrix `z` on a grid of whole numbers, with `NaN` for a case with no result.
+    """
+    function map_of(z; limit=at_most(1.5))
+        study = given_sweep((a, b) -> isnan(z[Int(a), Int(b)]) ? "no result" :
+                                      (; z=z[Int(a), Int(b)]),
+                            :a => axes(z, 1), :b => axes(z, 2); limits=[:z => limit])
+        return collapse(study, :z => maximum; versus=(:a, :b))
+    end
+    cross((p, q)) = p[1] * q[2] - q[1] * p[2]
+    area(points) = abs(sum(cross, zip(points, circshift(points, -1)))) / 2
+    area(p::Makie.Polygon) = area(p.exterior) - sum(area, p.interiors; init=0.0)
+    function shaded(z; limit=at_most(1.5))
+        ax = new_axis()
+        shade!(ax, Makie.plot!(ax, map_of(z; limit)))
+        return sum(area, last(ax.scene.plots)[1][])
+    end
+
+    square(i, j) = [(i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)]
+    # Two cells side by side, the second past the limit of `T`.
+    const CELLS = Field(GIVEN, NamedTuple[(; quantity=:T, cell=1, value=50.0),
+                                          (; quantity=:T, cell=2, value=70.0)],
+                        Any[:T], Pair[], NamedTuple[], [square(0, 0), square(1, 0)],
+                        (Label("Across"), Label("Along")))
+
+    # Every answer can be drawn.
+    @testset "a $name is drawn, shading included" for (name, answer) in (
+        ("profile", profile(GIVEN, :wall; at=[:flow => 0.3])),
+        ("curve", BY_POWER),
+        ("map", MAP),
+        ("map with holes", collapse(DRY, :rise; versus=(:power, :flow))),
+        ("required answer", ALLOWED),
+        ("binding answer", binding(ALLOWED)),
+        ("field", CELLS),
+    )
+        @test !allequal(Makie.colorbuffer(Makie.plot(answer; shade=true)))
+    end
+
+    @testset "an answer with nothing to draw is an error that says so" begin
+        nothing_solved = given_sweep((_, _) -> "left out", POWERS, FLOWS; limits=LIMITS)
+        @test_throws "nothing to draw" Makie.plot(collapse(nothing_solved, :rise;
+                                                           versus=:power))
+    end
+
+    # The lines and what tells them apart.
+    @testset "a line holds its rows' values, in the units of the axes" begin
+        line = first(draw(BY_POWER; color=:flow).lines)
+        @test line.x ≈ [10, 20, 30, 40]
+        @test line.y ≈ [r.value for r in table(BY_POWER) if r.flow == 0.2]
+    end
+
+    @testset "a parameter told apart by color has a legend entry for each value" begin
+        @test length(only(legend_blocks(draw(BY_POWER; color=:flow))).elements) == 2
+    end
+
+    channels(drawn) = [s.channel => s.column for s in drawn.styles]
+    # The rise and the wall in one unit, so that they share an axis.
+    same_unit = given_sweep(plate, POWERS, FLOWS; limits=LIMITS,
+                            labels=[:rise => Label("Rise", "K"), :wall => Label("Wall", "K")])
+    alike = collapse(same_unit, :rise, :wall; versus=:power)
+
+    @testset "what varies between the lines takes the next free channel" begin
+        @test channels(draw(alike)) == [:color => :quantity, :linestyle => :flow]
+    end
+
+    @testset "a channel that is named takes the parameter named" begin
+        @test channels(draw(alike; color=:flow)) ==
+              [:color => :flow, :linestyle => :quantity]
+    end
+
+    @testset "a parameter on col is not told apart on the lines" begin
+        @test channels(draw(alike; col=:flow)) == [:color => :quantity]
+    end
+
+    @testset "quantities of different units on one axis are an error" begin
+        @test_throws "different units" draw(collapse(GIVEN, :rise, :wall; versus=:power))
+    end
+
+    # Six flows, more than the look has line styles.
+    many = collapse(given_sweep(plate, :power => [1.0e4], :flow => 0.2:0.02:0.3;
+                                limits=LIMITS), :rise; versus=:power)
+
+    @testset "a parameter with more values than line styles is told apart by color" begin
+        @test length(unique(l.color for l in draw(many).lines)) == 6
+    end
+
+    @testset "asking line styles to tell apart more values than they have is an error" begin
+        @test_throws "flow has 6 values" draw(many; linestyle=:flow)
+    end
+
+    # Panels, and the keywords of plot.
+    @testset "col gives each of its values a panel" begin
+        fig = Makie.plot(BY_POWER; col=:flow)
+        @test count(b -> b isa Makie.Axis, fig.content) == 2
+    end
+
+    @testset "the panels share one legend" begin
+        fig = Makie.plot(BY_POWER; col=:flow)
+        @test count(b -> b isa Makie.Legend, fig.content) == 1
+    end
+
+    @testset "a value with no result at all keeps its panel" begin
+        slow_left_out = given_sweep((p, f) -> f == 0.2 ? "left out" : plate(p, f), POWERS,
+                                    FLOWS; limits=LIMITS)
+        fig = Makie.plot(collapse(slow_left_out, :rise; versus=:power); col=:flow)
+        @test count(b -> b isa Makie.Axis, fig.content) == 2
+    end
+
+    @testset "the limit is drawn unless limit is false" begin
+        @test count_of(Makie.HLines, axis_of(Makie.plot(BY_POWER))) == 1
+        @test count_of(Makie.HLines, axis_of(Makie.plot(BY_POWER; limit=false))) == 0
+    end
+
+    @testset "the unsafe side is shaded only when asked" begin
+        @test count_of(Makie.Poly, axis_of(Makie.plot(BY_POWER))) == 0
+        @test count_of(Makie.Poly, axis_of(Makie.plot(BY_POWER; shade=true))) == 1
+    end
+
+    @testset "lines=false leaves the lines out" begin
+        @test count_of(Makie.Lines, axis_of(Makie.plot(BY_POWER; lines=false))) == 0
+    end
+
+    @testset "a NamedTuple changes the attributes of its layer" begin
+        wide = axis_of(Makie.plot(BY_POWER; lines=(; linewidth=7)))
+        @test all(p -> p.linewidth[] == 7, plots_of(Makie.Lines, wide))
+    end
+
+    @testset "axis attributes replace those the answer writes" begin
+        @test axis_of(Makie.plot(BY_POWER; axis=(; title="Mine"))).title[] == "Mine"
+    end
+
+    @testset "$what is an error that names it" for (what, message, call) in (
+        ("a layer keyword the layer does not take",
+         "shade has no alhpa; it takes color, alpha",
+         () -> Makie.plot(BY_POWER; shade=(; alhpa=1))),
+        ("a keyword no layer takes", "takes no shde", () -> Makie.plot(BY_POWER; shde=true)),
+        ("a keyword of lines given to a map", "takes no color",
+         () -> Makie.plot(MAP; color=:flow)),
+        ("leaving out the body of a map", "not false", () -> Makie.plot(MAP; contour=false)),
+        ("a layer given a value it cannot take", "not :red",
+         () -> Makie.plot(BY_POWER; limit=:red)),
+        ("an entry the look does not have", "the look has no shde",
+         () -> look!(; shde=(; alpha=1))),
+    )
+        @test_throws message call()
+    end
+
+    @testset "look! merges a NamedTuple into the entry it names, and no other" begin
+        saved = look()
+        look!(; shade=(; alpha=0.5))
+        changed = look()
+        look!(; saved...)
+        @test changed.shade == merge(saved.shade, (; alpha=0.5))
+        @test changed.limit == saved.limit
+    end
+
+    @testset "look! replaces an entry that is not a NamedTuple" begin
+        saved = look()
+        look!(; ink="black")
+        changed = look()
+        look!(; saved...)
+        @test changed.ink == "black"
+    end
+
+    @testset "look! of a saved look puts it back" begin
+        saved = look()
+        look!(; shade=(; alpha=0.5), ink="black")
+        look!(; saved...)
+        @test look() == saved
+    end
+
+    # Limits, and the side of them that is shaded.
+    @testset "a limit declared in the sweep is drawn on a $name" for (name, answer, at) in (
+        ("profile of its quantity", profile(GIVEN, :wall; at=[:flow => 0.3]), 90),
+        ("curve of the quantity, reduced by its limit", BY_POWER, 20),
+        ("curve of another reduction of the quantity", collapse(GIVEN, :wall => last;
+                                                                versus=:power), 90),
+    )
+        ax = axis_of(Makie.plot(answer))
+        @test only(plots_of(Makie.HLines, ax))[1][] == at
+    end
+
+    @testset "a result with a label of its own gets no limit line" begin
+        position = collapse(GIVEN, :wall => argmax => Label("Hottest cell"); versus=:power)
+        @test count_of(Makie.HLines, axis_of(Makie.plot(position))) == 0
+    end
+
+    @testset "the axis of a result with a label of its own is named by that label" begin
+        position = collapse(GIVEN, :wall => argmax => Label("Hottest cell"); versus=:power)
+        @test occursin("Hottest cell", axis_of(Makie.plot(position)).ylabel[])
+    end
+
+    @testset "the title of a required figure names a result by its own label" begin
+        asked = required(GIVEN, OUTLET; equals=12.0, solve_for=:power, versus=:flow)
+        @test occursin("Outlet rise", axis_of(Makie.plot(asked)).title[])
+    end
+
+    @testset "the legend names each result by its own label" begin
+        both = collapse(GIVEN, OUTLET, :wall => last => Label("Outlet wall", "K");
+                        versus=:power, at=:flow => 0.2)
+        @test "Outlet rise" in legend_texts(draw(both))
+    end
+
+    @testset "shading $what, which has no limit, is an error that says so" for
+        (what, answer) in (
+        ("a required answer with a label of its own",
+         required(GIVEN, OUTLET; equals=12.0, solve_for=:power, versus=:flow)),
+        ("a position",
+         collapse(GIVEN, :wall => argmax => Label("Hottest cell"); versus=:power)),
+    )
+        @test_throws "nothing drawn has a limit" Makie.plot(answer; shade=true)
+    end
+
+    @testset "the shading of a limit is on its unsafe side" for (limit, edges) in (
+        (at_most(20.0), (20, 50)), (at_least(20.0), (0, 20)))
+        study = given_sweep(plate, POWERS, FLOWS; limits=[:rise => limit])
+        ax = new_axis(; limits=(nothing, (0, 50)))
+        box = only(added!(shade!, ax, Makie.plot!(ax, collapse(study, :rise => maximum;
+                                                               versus=:power))))[1][]
+        @test (minimum(box)[2], maximum(box)[2]) == edges
+    end
+
+    @testset "a crossing is marked where the curve meets its limit" begin
+        ax = new_axis()
+        marks = filter(p -> p isa Makie.Scatter,
+                       added!(crossings!, ax, Makie.plot!(ax, BY_POWER)))
+        @test [only(p[1][]) for p in marks] ≈ [Makie.Point2f(18, 20), Makie.Point2f(27, 20)]
+    end
+
+    # Cases with no result.
+    @testset "a case with no result leaves no point on its line" begin
+        slow, fast = draw(collapse(HOLED, :rise; versus=:power)).lines
+        @test isnan.(slow.y) == [false, false, true, false]
+        @test !any(isnan, fast.y)
+    end
+
+    @testset "the bridge joins the solved points on either side of a case with no result" begin
+        ax = axis_of(Makie.plot(collapse(HOLED, :rise; versus=:power)))
+        bridges = filter(p -> length(p[1][]) == 2, plots_of(Makie.Lines, ax))
+        @test first.(only(bridges)[1][]) ≈ [20, 40]
+    end
+
+    @testset "bridge=false draws no bridge" begin
+        ax = axis_of(Makie.plot(collapse(HOLED, :rise; versus=:power); bridge=false))
+        @test isempty(filter(p -> length(p[1][]) == 2, plots_of(Makie.Lines, ax)))
+    end
+
+    @testset "a plain bridge runs the line through the solved points" begin
+        through = draw(collapse(HOLED, :rise; versus=:power); bridge=(; plain=true))
+        @test first(through.lines).x ≈ [10, 20, 40]
+        @test !any(isnan, first(through.lines).y)
+    end
+
+    @testset "a plain bridge adds nothing to the legend" begin
+        through = draw(collapse(HOLED, :rise; versus=:power); bridge=(; plain=true))
+        @test isempty(through.notes)
+    end
+
+    @testset "a line that ends in cases with no result ends at its last solved case" begin
+        @test all(l -> isnan(last(l.y)), draw(collapse(DRY, :rise; versus=:power)).lines)
+    end
+
+    @testset "no bridge is drawn past the last solved case" begin
+        ax = new_axis()
+        drawn = Makie.plot!(ax, collapse(DRY, :rise; versus=:power))
+        @test count_of(Makie.Lines, ax) == length(drawn.lines)
+    end
+
+    # The region the shading of a required answer leaves clear.
+    @testset "the clear region ends at the lowest limit, where the safe side is below" begin
+        below = region(row(0.2, 3.0e4, :below), wall(0.2, 2.0e4, :below),
+                       row(0.3, 3.0e4, :below), wall(0.3, 2.5e4, :below))
+        @test below.high == [20.0, 25.0]
+    end
+
+    @testset "the clear region starts at the highest limit, where the safe side is above" begin
+        above = region(row(0.2, 3.0e4, :above), wall(0.2, 2.0e4, :above),
+                       row(0.3, 1.5e4, :above), wall(0.3, 2.0e4, :above))
+        @test above.low == [30.0, 20.0]
+    end
+
+    @testset "a safe side reaching the end of the sweep at every value is clear past it" begin
+        below = region(row(0.2, 3.0e4, :below), row(0.3, 2.0e4, :below))
+        @test below.low == [-Inf, -Inf]
+        above = region(row(0.2, 3.0e4, :above), row(0.3, 1.5e4, :above))
+        @test above.high == [Inf, Inf]
+    end
+
+    @testset "nothing is clear where a quantity is safe nowhere" begin
+        nowhere = region(row(0.2, 3.0e4, :below), row(0.3, 3.0e4, :below),
+                         wall(0.3, NaN, :nowhere))
+        @test isnan(last(nowhere.low)) && isnan(last(nowhere.high))
+    end
+
+    @testset "what is shaded is known to be unsafe when every edge is a limit" begin
+        known = region(row(0.2, 3.0e4, :below), wall(0.2, 2.0e4, :below),
+                       row(0.3, 3.0e4, :below), wall(0.3, NaN, :nowhere))
+        @test known.known
+    end
+
+    # A second value of versus, which shading needs, and which is clear below 20 kW.
+    at(rows...) = region(rows..., row(0.9, 2.0e4, :below))
+
+    @testset "nothing is clear where a quantity has no case solved" begin
+        unsolved = at(row(0.2, 2.0e4, :below), wall(0.2, NaN, :unsolved; from=NaN, to=NaN))
+        @test isnan(first(unsolved.high))
+    end
+
+    @testset "where a quantity has no case solved, the shading is not known to be unsafe" begin
+        unsolved = at(row(0.2, 2.0e4, :below), wall(0.2, NaN, :unsolved; from=NaN, to=NaN))
+        @test !unsolved.known
+    end
+
+    @testset "nothing is clear where a quantity meets its limit more than once" begin
+        @test isnan(first(at(row(0.2, 2.0e4, :mixed)).high))
+    end
+
+    @testset "a quantity solved over a shorter range clears only that range" begin
+        short = at(row(0.2, 3.5e4, :below), wall(0.2, NaN, :everywhere; to=3.0e4))
+        @test first(short.high) == 30.0
+    end
+
+    @testset "past the range a quantity was solved over, the shading is not known" begin
+        short = at(row(0.2, 3.5e4, :below), wall(0.2, NaN, :everywhere; to=3.0e4))
+        @test !short.known
+    end
+
+    @testset "past a limit that is met, the range of the others does not matter" begin
+        @test at(row(0.2, 2.0e4, :below), wall(0.2, NaN, :everywhere; to=3.0e4)).known
+    end
+
+    @testset "the lowest values with no result are not clear" begin
+        late = at(row(0.2, 3.5e4, :below; from=3.0e4))
+        @test late.low == [30.0, 10.0]
+    end
+
+    @testset "where the lowest values have no result, the shading is not known" begin
+        @test !at(row(0.2, 3.5e4, :below; from=3.0e4)).known
+    end
+
+    @testset "the edge of the shading does not move when the axis is zoomed" begin
+        ax = new_axis(; limits=(nothing, (25, 35)))
+        answer = required_of(row(0.2, 1.2e4, :below), row(0.3, 3.8e4, :below))
+        drawn = Makie.plot!(ax, answer)
+        band = only(filter(p -> p isa Makie.Band, added!(shade!, ax, drawn)))
+        @test last.(band[1][]) ≈ [12, 38]
+    end
+
+    @testset "a strip beside a value with nothing safe is shaded whole" begin
+        ax = new_axis()
+        answer = required_of(row(0.2, NaN, :nowhere), row(0.3, 3.8e4, :below))
+        drawn = Makie.plot!(ax, answer)
+        shading = added!(shade!, ax, drawn)
+        @test Makie.widths(only(filter(p -> p isa Makie.Poly, shading))[1][])[1] ≈ 0.1
+        @test !any(p -> p isa Makie.Band, shading)
+    end
+
+    @testset "shading quantities safe on opposite sides is an error" begin
+        @test_throws "opposite sides" region(row(0.2, 2.0e4, :above),
+                                             row(0.3, 2.0e4, :below))
+    end
+
+    @testset "shading a required answer at one value of versus is an error" begin
+        @test_throws "at least two values" region(row(0.2, 2.0e4, :below))
+    end
+
+    @testset "the shading of a target that is not the limit is not called unsafe" begin
+        target = draw(required_of(row(0.2, 2.0e4, :below; target=30.0),
+                                  row(0.3, 2.0e4, :below; target=30.0)))
+        shade!(new_axis(), target)
+        @test !any(contains("unsafe"), legend_texts(target))
+    end
+
+    # The marks of a required answer where a limit is not met once.
+    @testset "a row that is $safe with no crossing is marked at the end it lies past" for
+        (safe, beyond, end_) in ((:everywhere, :above, 40), (:everywhere, :below, 10),
+                                 (:everywhere, :none, 40), (:nowhere, :none, 40),
+                                 (:unknown, :none, 40))
+        ax = new_axis()
+        answer = required_of(row(0.2, NaN, safe; beyond), row(0.3, NaN, :unsolved))
+        drawn = Makie.plot!(ax, answer)
+        @test only(only(added!(unmet!, ax, drawn))[1][]) ≈ Makie.Point2f(0.2, end_)
+    end
+
+    mixed = required_of(row(0.2, 1.5e4, :mixed; crossings=[1.5e4, 2.5e4, 3.5e4]),
+                        row(0.3, 2.0e4, :below))
+
+    @testset "a limit met more than once leaves no point on the line" begin
+        @test isequal(only(draw(mixed).lines).y, [NaN, 20.0])
+    end
+
+    @testset "a limit met more than once is marked at each crossing" begin
+        ax = new_axis()
+        marks = added!(unmet!, ax, Makie.plot!(ax, mixed))
+        @test last.(only(marks)[1][]) ≈ [15, 25, 35]
+    end
+
+    # The answer of binding.
+    @testset "the answer of binding is one line" begin
+        @test length(draw(binding(ALLOWED)).lines) == 1
+    end
+
+    @testset "the legend of the answer of binding names each quantity that binds" begin
+        names = Dict(:rise => "Coolant rise", :wall => "wall")
+        binds = unique(names[r.quantity] for r in table(binding(ALLOWED)))
+        @test length(binds) == 2
+        @test legend_texts(draw(binding(ALLOWED))) == binds
+    end
+
+    # Maps and fields.
+    @testset "the shaded part of a map is where the limit is passed" begin
+        # An unsafe ring around a safe middle, on a 6 by 5 grid with one corner missing.
+        z = [max(abs(i - 3), abs(j - 3)) for i in 1.0:6, j in 1.0:5]
+        z[6, 5] = NaN
+        # 19 cells have a result, and the safe middle is 3 by 3 with its corners cut off.
+        @test shaded(z) ≈ 19 - 8.5
+    end
+
+    @testset "an infinite value of a map is shaded as past the limit" begin
+        @test shaded([0.0 0.0; 1.0 1.0; Inf Inf]) > 0.8
+    end
+
+    @testset "the part of a map with no result has a ground of its own" begin
+        z = [max(abs(i - 3), abs(j - 3)) for i in 1.0:6, j in 1.0:5]
+        z[6, 5] = NaN
+        ax = new_axis()
+        ground = added!(holes!, ax, Makie.plot!(ax, map_of(z)); marker=:xcross)
+        @test length(only(filter(p -> p isa Makie.Poly, ground))[1][]) == 1
+    end
+
+    @testset "the highest values of a map are inside its levels" for (z, filled) in (
+        ([1.0 1.0; 2.0 2.0; 2.0 2.0], 2), (fill(3.0, 2, 2), 1))
+        @test sum(area, first(draw(map_of(z)).body.plots)[1][]) ≈ filled
+    end
+
+    @testset "the legend says when a map's limit is $met" for (limit, met) in (
+        (at_most(5.0), "met everywhere"), (at_most(0.5), "met nowhere"))
+        drawn = draw(map_of([1.0 1.0; 2.0 2.0]; limit))
+        limit!(new_axis(), drawn)
+        @test occursin(met, only(legend_texts(drawn)))
+    end
+
+    @testset "the boundary of one cell is its outline" begin
+        @test Set(FIGURES._boundary([square(0, 0)])) == Set(square(0, 0))
+    end
+
+    @testset "two cells side by side lose the edge they share from their boundary" begin
+        @test length(FIGURES._boundary([square(0, 0), square(1, 0)])) == 2 * 6
+    end
+end
