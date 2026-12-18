@@ -328,6 +328,45 @@ else
         @test all(p -> p.linewidth[] == 7, plots_of(Makie.Lines, given))
     end
 
+    @testset "the $what of the axes of a figure with half the text are half as $how" for
+        (what, attribute, how) in (("spines", :spinewidth, "wide"),
+                                   ("ticks", :xticksize, "long"),
+                                   ("ticks", :xtickwidth, "wide"),
+                                   ("grid lines", :xgridwidth, "wide"))
+        @test getproperty(half(), attribute)[] ≈ look().axis[attribute] / 2
+    end
+
+    @testset "the color bar of a map with half the text is half as wide" begin
+        fig = Makie.plot(MAP; figure=(; fontsize=FIGURES.BASE_FONTSIZE / 2))
+        bar = only(filter(b -> b isa Makie.Colorbar, fig.content))
+        @test bar.size[] ≈ look().colorbar.size / 2
+    end
+
+    # One case at the highest power and flow, alone in its figure, so that its points are marked.
+    hottest = profile(GIVEN, :wall; at=[:flow => 0.3, :power => 4.0e4])
+
+    @testset "a marker size given to the lines sizes the marks on them" begin
+        ax = new_axis()
+        Makie.plot!(ax, hottest; lines=(; markersize=3))
+        @test all(p -> all(==(3), p.markersize[]), plots_of(Makie.Scatter, ax))
+    end
+
+    @testset "the legend draws its lines as wide as the lines are drawn" begin
+        entries = only(legend_blocks(draw(BY_POWER; lines=(; linewidth=7)))).elements
+        @test all(e -> e.linewidth[] == 7, entries)
+    end
+
+    @testset "the legend draws its lines in a line style given to the lines" begin
+        entries = only(legend_blocks(draw(BY_POWER; lines=(; linestyle=:dot)))).elements
+        @test all(e -> e.linestyle[] === :dot, entries)
+    end
+
+    @testset "the legend draws its markers as large as the lines' marks" begin
+        entries = only(legend_blocks(draw(BY_POWER; marker=:flow,
+                                          lines=(; markersize=3)))).elements
+        @test all(e -> e.markersize[] == 3, entries)
+    end
+
     narrow_bottom(answer) = laid_out(Makie.plot(answer; figure=(; size=(241, 250), fontsize=8),
                                                 legend=(; position=:bottom)))
 

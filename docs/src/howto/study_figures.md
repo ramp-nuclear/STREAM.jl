@@ -59,12 +59,15 @@ plot(osv; axis=(; title="Margin to significant void", yscale=log10, yticks=[1, 2
 
 The axes have the size the look gives them, 480 by 300, and the figure grows to fit them and
 the legend. A `size` in `figure` fixes the figure instead, and the axes keep their shape, as
-large as the legend leaves room for. Its `fontsize` sets the size of all the text, and the
-widths of the lines and the sizes of the marks with it, so that a figure in small text is the
-same figure made smaller. A width or a size given to a layer, such as
-`lines=(; linewidth=1)`, is drawn as given. The legend at the right takes width from the axes,
-so a narrow figure puts it under them, with `legend=(; position=:bottom)`, where the entries
-of each block fill as many columns as the figure's width holds. This one is 85 mm wide, for a journal column, in 8 pt text:
+large as the legend leaves room for.
+
+The `fontsize` in `figure` sets the size of all the text. The look's widths, marker sizes and
+gaps are for text of size 13 and scale with `fontsize`. A width or a size given to a layer,
+such as `lines=(; linewidth=1)`, is drawn as given.
+
+The legend at the right takes width from the axes, so a narrow figure puts it under them, with
+`legend=(; position=:bottom)`, where the entries of each block fill as many columns as the
+figure's width holds. This one is 85 mm wide, for a journal column, in 8 pt text:
 
 ```@example figures
 plot(osv; figure=(; size=(241, 250), fontsize=8), legend=(; position=:bottom))

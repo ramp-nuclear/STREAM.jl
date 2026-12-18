@@ -13,7 +13,8 @@ against two, and the solid's own cells for a [`Field`](@ref STREAM.Studies.Field
 - `figure`, `axis`: attributes for Makie's `Figure` and `Axis`, which replace what the answer
   would write: `axis=(; title="Margin", yscale=log10)`. The figure is as large as its axes, of
   the look's `size`, and its keys need; `figure=(; size)` fixes it, and the axes then keep
-  their shape inside it. Its `fontsize` sizes the text, and the look's widths and marks with it
+  their shape inside it. Its `fontsize` sizes the text, and the look's widths, marker sizes and
+  gaps with it
 - `layers`: one keyword for each thing drawn. It takes `false` to leave the layer out, `true`
   to draw it as [`look`](@ref STREAM.Studies.look) says, or a `NamedTuple` of changes to that.
   A width or a size given here is drawn as given, whatever the size of the text
@@ -52,9 +53,9 @@ function Makie.plot(
     body...,
 )
     _check_rows(a)
-    return with_theme(study_theme()) do
+    given = merge(look().figure, figure)
+    return with_theme(study_theme(; fontsize=get(given, :fontsize, BASE_FONTSIZE))) do
         panels = _panels(a, col)
-        given = merge(look().figure, figure)
         fig = Figure(; given...)
         shape = _shape(_size(a, col), given)
         axes = map(enumerate(panels)) do (k, panel)
@@ -391,7 +392,7 @@ function _keys!(fig, drawn, colorbar, legend)
     else
         halign, valign = INSIDE[position]
         legend!(fig[1, n], blocks; tellwidth=false, tellheight=false, halign, valign,
-                margin=_scale(fig.scene) .* (10, 10, 10, 10), rest...)
+                margin=_scale(fig.scene) .* ntuple(_ -> LEGEND_MARGIN, 4), rest...)
     end
 end
 
@@ -426,6 +427,12 @@ The `position`s of a legend inside the axis, and the alignment each gives it.
 """
 const INSIDE =
     (; lt=(:left, :top), lb=(:left, :bottom), rt=(:right, :top), rb=(:right, :bottom))
+
+"""
+The space between a legend inside the axis and the edges of the axis, for text of size
+[`BASE_FONTSIZE`](@ref).
+"""
+const LEGEND_MARGIN = 10
 
 # A figure with nothing to explain gets no legend, and a block with no title no room for
 # one.

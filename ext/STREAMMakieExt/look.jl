@@ -1,7 +1,6 @@
 """
-The size of text the widths, sizes and gaps of the look are for. A figure whose text is of
-another size draws them larger or smaller by the ratio, so that it looks like the default
-figure made larger or smaller.
+The size of text the look's widths, marker sizes and gaps are for. A figure whose text is of
+another size draws them larger or smaller by the ratio.
 """
 const BASE_FONTSIZE = 13
 
@@ -22,20 +21,22 @@ const LOOK = Ref{NamedTuple}((;
     size=(; lines=(480, 300), field=(360, 360), panel=(320, 200)),
     figure=(; fontsize=BASE_FONTSIZE),
     axis=(; topspinevisible=false, rightspinevisible=false, xgridcolor=(:gray, 0.25),
-          ygridcolor=(:gray, 0.25), titlefont=:regular),
-    lines=(; linewidth=2.4),
+          ygridcolor=(:gray, 0.25), titlefont=:regular, spinewidth=1.0, xtickwidth=1.0,
+          ytickwidth=1.0, xticksize=5.0, yticksize=5.0, xgridwidth=1.0, ygridwidth=1.0),
+    lines=(; linewidth=2.4, markersize=9),
     bridge=(; linestyle=:dot, linewidth=1.8, alpha=0.7, plain=false),
-    band=(; alpha=0.18, inner_alpha=0.35, split=false),
+    band=(; alpha=0.18, inner_alpha=0.35, split=false, barwidth=8),
     limit=(; color="#e67e22", linestyle=:dash, linewidth=2.1, label=true, inline=false,
            fontsize=nothing),
     shade=(; color="#e67e22", alpha=0.07, hatch=true, spacing=12, linewidth=1.0,
            hatch_alpha=0.5),
-    crossing=(; linestyle=:dash, linewidth=1.6, markersize=9, label=false, fontsize=nothing),
+    crossing=(; linestyle=:dash, linewidth=1.6, markersize=9, strokewidth=1.0, label=false,
+              fontsize=nothing),
     unmet=(; markersize=12, strokewidth=1.6),
     holes=(; color=("#7f8c8d", 0.22), marker=nothing, markersize=10),
     contour=(; levels=12),
     cells=(; strokewidth=0),
-    colorbar=(;),
+    colorbar=(; size=12, spinewidth=1.0, tickwidth=1.0, ticksize=5.0),
     legend=(; position=:right, framevisible=false, titlefont=:regular, titlehalign=:left,
             gridshalign=:left, rowgap=1, colgap=16, patchlabelgap=5, titlegap=8, groupgap=16,
             patchsize=(32, 14)),
@@ -77,11 +78,14 @@ function _changed(name, known::NamedTuple, new::NamedTuple)
 end
 
 """
-The keywords of a layer that are a width, a size or a gap, which [`_layer`](@ref) scales
-with the figure's text.
+The keywords of an entry of the look that are a width, a size or a gap, which
+[`_layer`](@ref) and [`study_theme`](@ref STREAM.Studies.study_theme) scale with the figure's
+text.
 """
-const SIZES = (:linewidth, :markersize, :strokewidth, :spacing, :patchsize, :rowgap,
-               :colgap, :patchlabelgap, :titlegap, :groupgap)
+const SIZES = (:linewidth, :markersize, :strokewidth, :barwidth, :spacing, :patchsize, :rowgap,
+               :colgap, :patchlabelgap, :titlegap, :groupgap, :spinewidth, :xtickwidth,
+               :ytickwidth, :xticksize, :yticksize, :xgridwidth, :ygridwidth, :size,
+               :tickwidth, :ticksize)
 
 """
     _scale(ax_or_scene) -> Real
@@ -110,12 +114,16 @@ An entry of the look with its widths, sizes and gaps multiplied by `scale`.
 _scaled(entry, scale) =
     merge(entry, (; (k => scale .* entry[k] for k in SIZES if haskey(entry, k))...))
 
-# The axis and legend entries of the look, as a theme. `position` is not a Legend attribute.
-function Studies.study_theme()
-    (; ink, axis, legend) = look()
+# The axis, legend and color bar entries of the look, as a theme, with their sizes scaled to
+# the text. `position` is not a Legend attribute.
+function Studies.study_theme(; fontsize=get(look().figure, :fontsize, BASE_FONTSIZE))
+    (; ink, axis, legend, colorbar) = look()
+    scale = fontsize / BASE_FONTSIZE
     return Theme(;
-        Axis=(; xlabelcolor=ink, ylabelcolor=ink, titlecolor=ink, axis...),
-        Legend=Base.structdiff(legend, (; position=0)),
+        fontsize,
+        Axis=(; xlabelcolor=ink, ylabelcolor=ink, titlecolor=ink, _scaled(axis, scale)...),
+        Legend=Base.structdiff(_scaled(legend, scale), (; position=0)),
+        Colorbar=_scaled(colorbar, scale),
     )
 end
 

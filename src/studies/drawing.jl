@@ -24,9 +24,8 @@ one there, so `look!(; shade=(; alpha=0.15))` keeps the rest of the shading.
   `field`, and of each `panel` of several. A figure grows to fit its axes and its keys; when
   it is given a size of its own, the axes keep this shape inside it
 - `figure`, `axis`: attributes for every Makie `Figure` and `Axis`. The `fontsize` of `figure`
-  sets the size of all the text. The widths, sizes and gaps of the layers are those of a figure
-  with text of 13, and grow or shrink with its `fontsize`, so that a figure with smaller text
-  is the same figure made smaller
+  sets the size of all the text. The look's widths, marker sizes and gaps are for text of size
+  13 and scale with `fontsize`
 - `lines`, `bridge`, `band`, `limit`, `shade`, `crossing`, `unmet`, `holes`, `contour`, `cells`,
   `colorbar`, `legend`: the layers of `plot(answer)`, each with the keywords it takes
 
@@ -36,10 +35,11 @@ one there, so `look!(; shade=(; alpha=0.15))` keeps the rest of the shading.
 function look! end
 
 """
-    study_theme() -> Makie.Theme
+    study_theme(; fontsize) -> Makie.Theme
 
-The Makie theme `plot(answer)` draws under, made from [`look`](@ref).
-`with_theme(study_theme()) do ... end` gives axes of your own the same.
+The Makie theme `plot(answer)` draws under, made from [`look`](@ref) for text of size
+`fontsize`, by default that of the look's `figure`. `with_theme(study_theme()) do ... end`
+gives axes of your own the same.
 """
 function study_theme end
 
@@ -85,7 +85,7 @@ nowhere at every value of `versus`.
 function shade! end
 
 """
-    crossings!(ax, drawn; linestyle, linewidth, markersize, label, fontsize)
+    crossings!(ax, drawn; linestyle, linewidth, markersize, strokewidth, label, fontsize)
 
 Mark where each curve of a [`Profile`](@ref) or a [`Collapsed`](@ref) meets its limit.
 

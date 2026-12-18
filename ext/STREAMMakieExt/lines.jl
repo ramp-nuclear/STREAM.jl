@@ -15,8 +15,10 @@ order of `x`:
 - `color`, `linestyle`, `marker`: what it is drawn with
 - `quantity`: the column of its quantity, and `rows`, the rows it was made from
 
-`styles` holds what the lines are told apart by, as [`_styles`](@ref) returns it, `scale`
-the figure's [`_scale`](@ref), and `notes` the legend entries of the layers drawn so far.
+`styles` holds what the lines are told apart by, as [`_styles`](@ref) returns it,
+`line_attributes` the `lines` layer they are drawn with, which the legend draws its entries
+with too, `scale` the figure's [`_scale`](@ref), and `notes` the legend entries of the layers
+drawn so far.
 """
 struct DrawnLines{A<:AbstractAnswer} <: Drawn
     answer::A
@@ -25,6 +27,7 @@ struct DrawnLines{A<:AbstractAnswer} <: Drawn
     styles::Vector
     x::Label
     y::Label
+    line_attributes::NamedTuple
     scale::Float64
     notes::Vector{Pair{Any,String}}
 end
@@ -44,11 +47,13 @@ function _draw!(ax, a, rows, col; color=nothing, linestyle=nothing, marker=nothi
     scale = _scale(ax)
     joint = _layer(:bridge, bridge, scale)
     plain = !isnothing(joint) && joint.plain
-    d = DrawnLines(a, rows, _make_lines(a, rows, styles, x, y, plain), styles, x, y, scale,
-                   Pair{Any,String}[])
+    # With the lines left out, the legend still draws its entries as the look does.
+    line_attributes = something(_layer(:lines, lines, scale), _layer(:lines, true, scale))
+    d = DrawnLines(a, rows, _make_lines(a, rows, styles, x, y, plain), styles, x, y,
+                   line_attributes, scale, Pair{Any,String}[])
     _add!(_band!, ax, d, band)
     _add!(_bridge!, ax, d, bridge)
-    _add!(_lines!, ax, d, lines)
+    lines === false || _lines!(ax, d)
     return d
 end
 
@@ -240,22 +245,24 @@ function _gaps(a::Collapsed, row)
 end
 
 """
-    _lines!(ax, drawn; given...)
+    _lines!(ax, drawn)
 
-The `lines` layer: each line, and a marker on every point, or, on a line with no `marker`, on a
-point that has a gap on either side and so no line to show it. On the answer of `binding` a
-second marker on each point takes the color of what binds there.
+The `lines` layer, with the drawn's `line_attributes`: each line, and a marker of their
+`markersize` on every point, or, on a line with no `marker`, on a point that has a gap on
+either side and so no line to show it. On the answer of `binding` each marker takes the color
+of what binds there.
 """
-function _lines!(ax, d::DrawnLines; given...)
-    layer = _layer(:lines, values(given), _scale(ax))
+function _lines!(ax, d::DrawnLines)
+    (; markersize) = d.line_attributes
+    attributes = Base.structdiff(d.line_attributes, (; markersize))
     for l in d.lines
-        lines!(ax, l.x, l.y; l.color, l.linestyle, layer...)
+        lines!(ax, l.x, l.y; l.color, l.linestyle, attributes...)
         alone = first.(filter(run -> length(run) == 1, _runs(isfinite.(l.y))))
         shown = isnothing(l.marker) ? alone : eachindex(l.y)
-        scatter!(ax, l.x[shown], l.y[shown]; l.color, marker=something(l.marker, :circle),
-                 markersize=9d.scale)
-        _isbinding(d.answer) && scatter!(ax, l.x, l.y; markersize=10d.scale,
-                                         color=_binder_color.(Ref(d.answer), l.rows))
+        color = _isbinding(d.answer) ? _binder_color.(Ref(d.answer), l.rows[shown]) :
+                get(attributes, :color, l.color)
+        scatter!(ax, l.x[shown], l.y[shown]; color, marker=something(l.marker, :circle),
+                 markersize)
     end
 end
 
@@ -278,10 +285,10 @@ function _bridge!(ax, d::DrawnLines; given...)
 end
 
 """
-    _band!(ax, drawn; alpha, inner_alpha, split)
+    _band!(ax, drawn; alpha, inner_alpha, split, barwidth)
 
-The `band` layer, on a sweep with uncertainties: the band of each line, a range bar where it is
-known at one point alone, and with `split` the systematic part inside it. A line whose band
+The `band` layer, on a sweep with uncertainties: the band of each line, a range bar `barwidth`
+wide where it is known at one point alone, and with `split` the systematic part inside it. A line whose band
 has no width is left without one. Where a point has a value and no band, as on a `Required`
 whose edges meet no limit in the solved range, the legend says so.
 """
@@ -296,7 +303,7 @@ function _band!(ax, d::DrawnLines; given...)
             x, low, high = l.x[run], l.lower[run], l.upper[run]
             if length(run) == 1
                 rangebars!(ax, x, low, high; color=(l.color, layer.alpha),
-                           linewidth=8d.scale)
+                           linewidth=layer.barwidth)
                 continue
             end
             band!(ax, x, low, high; color=(l.color, layer.alpha))
@@ -306,7 +313,8 @@ function _band!(ax, d::DrawnLines; given...)
         end
         _note!(d, PolyElement(; color=(look().ink, layer.alpha)), text)
         all(known .| isnan.(l.y)) ||
-            _note!(d, MarkerElement(; marker=:circle, color=look().ink, markersize=9d.scale),
+            _note!(d, MarkerElement(; marker=:circle, color=look().ink,
+                                    d.line_attributes.markersize),
                    "no band: an edge meets\nno limit in the solved range")
     end
 end
@@ -320,6 +328,12 @@ function _runs(mask)
     edges = diff([false; mask; false])
     return UnitRange.(findall(==(1), edges), findall(==(-1), edges) .- 1)
 end
+
+"""
+The distance between a label and the line or the point it names, for text of size
+[`BASE_FONTSIZE`](@ref).
+"""
+const TEXT_GAP = 3
 
 """
 Keywords for a mark that follows the axis and must not move its limits.
@@ -379,7 +393,8 @@ function Studies.limit!(ax, d::DrawnLines; given...)
         label === false && continue
         text = label === true ? text : label
         if layer.inline
-            side, offset = limit.safe === :above ? (:bottom, (-3, 3)) : (:top, (-3, -3))
+            side, rise = limit.safe === :above ? (:bottom, TEXT_GAP) : (:top, -TEXT_GAP)
+            offset = (-TEXT_GAP, rise)
             text!(ax, lift(x -> Point2f(x, y), _edges(ax).right); text, color, fontsize,
                   offset=d.scale .* offset, align=(:right, side), FOLLOWS...)
         else
@@ -510,7 +525,7 @@ end
 # and, with `label`, the value of the place.
 function Studies.crossings!(ax, d::DrawnLines{<:Union{Profile,Collapsed}}; given...)
     layer = _layer(:crossing, values(given), _scale(ax))
-    (; linestyle, linewidth, markersize) = layer
+    (; linestyle, linewidth, markersize, strokewidth) = layer
     fontsize = _fontsize(ax, layer)
     (; bottom) = _edges(ax)
     for (; quantity, color, x, y) in d.lines
@@ -523,12 +538,12 @@ function Studies.crossings!(ax, d::DrawnLines{<:Union{Profile,Collapsed}}; given
                    linestyle, linewidth, FOLLOWS...)
             across = _across_hole(x, solved, met)
             scatter!(ax, met, target; color=across ? :white : color, markersize,
-                     strokecolor=across ? color : :white, strokewidth=d.scale)
+                     strokecolor=across ? color : :white, strokewidth)
             layer.label || continue
             # On the side with more room, so that the number stays inside the axis.
-            side, gap = 2met > sum(extrema(x)) ? (:right, -3) : (:left, 3)
+            side, gap = 2met > sum(extrema(x)) ? (:right, -TEXT_GAP) : (:left, TEXT_GAP)
             text!(ax, lift(b -> Point2f(met, b), bottom); text=_number(met), color, fontsize,
-                  align=(side, :bottom), offset=d.scale .* (gap, 2), FOLLOWS...)
+                  align=(side, :bottom), offset=d.scale .* (gap, TEXT_GAP), FOLLOWS...)
         end
     end
 end
@@ -582,16 +597,23 @@ end
 Studies.unmet!(ax, ::Drawn; given...) = (_layer(:unmet, values(given), _scale(ax)); nothing)
 
 """
+How much larger each ring of `unmet!` drawn around another mark at the same place is than the
+one inside it, as a share of the layer's marker size.
+"""
+const RING_GROWTH = 2 / 3
+
+"""
     _mark!(ax, drawn, layer, line, row, y, marker, text; larger=0)
 
 One mark of `unmet!`: an open `marker` at each of the values `y` of `solve_for`, at the row's
 value of `versus`, in the color of its line or, on a `binding` answer, of what binds. `larger`
-grows it, so that it rings the marks drawn after it at the same place. `text` goes to the
-legend.
+grows it by `larger` times [`RING_GROWTH`](@ref), so that it rings the marks drawn after it at
+the same place. `text` goes to the legend.
 """
 function _mark!(ax, d, layer, l, r, y, marker, text; larger=0)
     (; markersize, strokewidth) = layer
-    style = (; marker, color=:white, strokewidth, markersize=markersize + 8d.scale * larger)
+    style = (; marker, color=:white, strokewidth,
+             markersize=markersize * (1 + RING_GROWTH * larger))
     strokecolor = _isbinding(d.answer) ? _binder_color(d.answer, r) : l.color
     x = r[_x_column(d.answer)] * d.x.scale
     scatter!(ax, fill(x, length(y)), y .* d.y.scale; strokecolor, style...)
@@ -600,30 +622,33 @@ end
 
 # A block for each style, and on a `binding` answer one that names the color of each quantity.
 function _told_apart(drawn::Tuple{DrawnLines,Vararg{DrawnLines}})
-    (; answer, styles, scale) = first(drawn)
-    blocks = [_style_block(answer, filter(s -> s.column === column, styles), scale)
+    (; answer, styles, line_attributes) = first(drawn)
+    blocks = [_style_block(answer, filter(s -> s.column === column, styles), line_attributes)
               for column in unique(s.column for s in styles)]
     _isbinding(answer) || return blocks
     names = unique(r.quantity for d in drawn for r in d.rows)
     return [blocks; (; title="binding", texts=[_result_label(answer, q).text for q in names],
                      elements=[MarkerElement(; color=_binder_color(answer, q), marker=:circle,
-                                             markersize=10scale) for q in names])]
+                                             line_attributes.markersize) for q in names])]
 end
 
 """
-    _style_block(answer, styles, scale) -> (; title, elements, texts)
+    _style_block(answer, styles, line_attributes) -> (; title, elements, texts)
 
 The legend block of the [`_styles`](@ref) of one column: for each level its value, and a line
-or a marker drawn as the styles draw it, in ink where no color is given, at a figure's
-[`_scale`](@ref). A block of quantities has no title.
+or a marker drawn as the styles draw it, in ink where no color is given, with the width, the
+marker size and any color or line style of the `lines` layer. A block of quantities has no
+title.
 """
-function _style_block(a, styles, scale)
+function _style_block(a, styles, line_attributes)
     (; column, levels) = first(styles)
-    ink = look().ink
+    (; linewidth, markersize) = line_attributes
+    own(keys...) = (; (k => line_attributes[k] for k in keys if haskey(line_attributes, k))...)
     elements = map(eachindex(levels)) do n
         given = (; (s.channel => s.values[n] for s in styles)...)
-        haskey(given, :marker) ? MarkerElement(; color=ink, markersize=9scale, given...) :
-        LineElement(; color=ink, linewidth=_layer(:lines, true, scale).linewidth, given...)
+        haskey(given, :marker) &&
+            return MarkerElement(; color=look().ink, markersize, given..., own(:color)...)
+        return LineElement(; color=look().ink, linewidth, given..., own(:color, :linestyle)...)
     end
     column === :quantity && return (; title="", elements,
                                     texts=[_result_label(a, q).text for q in levels])
