@@ -1,8 +1,9 @@
 # Change how a study's figure looks
 
 `plot(answer)` draws the answer to a question asked of a [`sweep`](@ref STREAM.Studies.sweep).
-This page changes such a figure: its text, its colors, and what is drawn at all. It uses the
-plate of [A parameter study](../tutorials/10_parameter_study.md) with fewer cells:
+This page takes one such figure, the margin to significant void against power, and changes its
+text, its lines and what is drawn at all. It uses the plate of [A parameter
+study](../tutorials/10_parameter_study.md) with fewer cells:
 
 ```@example figures
 using STREAM
@@ -32,6 +33,9 @@ power, flow, channel = sys.cell.fuel.power, sys.pump.ṁ0, sys.cell.ch
 nothing # hide
 ```
 
+The pump sets the flow, so the second argument of `sweep`, the operating point every case starts
+from, is the empty list `Pair[]`:
+
 ```@example figures
 margins(sol) = (; threshold_analysis(sol, channel; osv=s -> q_OSV_saha_zuber(s) ./ s.q_flux)...,
                 T_wall=sol[channel.T_wall_left])
@@ -41,13 +45,14 @@ study = sweep(sys, Pair[], power => (10:10:80) .* 1e3, flow => [0.3, 0.35, 0.4];
                       flow => Label("Mass flow", "kg/s"), :osv => Label("OSV ratio"),
                       :T_wall => Label("Wall temperature", "°C")])
 osv = collapse(study, :osv; versus=power)
-nothing # hide
+plot(osv)
 ```
 
 ## Text, scales and size
 
 `axis` and `figure` go to Makie's `Axis` and `Figure` as they are, and replace what the answer
-would have written:
+would have written. Here they add a title, put the ratio on a log scale and make the figure
+smaller:
 
 ```@example figures
 plot(osv; axis=(; title="Margin to significant void", yscale=log10, yticks=[1, 2, 5, 10]),
@@ -58,39 +63,57 @@ A name or a unit that is wrong on every figure is better fixed in the `labels` o
 
 ## Choose what tells the lines apart
 
-A free parameter takes color first, then line style, then marker. Name them to choose, or use
-`col` to give each value a panel:
+A free parameter takes color first, then line style, then marker. Name one to choose. With
+`linestyle`, the flows are drawn in one color with a style each:
 
 ```@example figures
 plot(osv; linestyle=flow)
 ```
 
+`col` gives each value a panel instead:
+
 ```@example figures
-plot(collapse(study, :T_wall; versus=power); col=flow)
+plot(osv; col=flow)
 ```
 
 ## Leave a part out, or restyle it
 
 Each thing drawn is a layer with a keyword: `lines`, `bridge`, `band`, `limit`, `shade`, `crossing`,
 `unmet`, `holes`, `contour`, `cells`, `colorbar` and `legend`. A layer takes `false` to leave
-it out, `true` to draw it, or what to change about it. `shade`, the unsafe side, and
-`crossing`, the place a line meets its limit, are drawn only when asked for:
+it out, `true` to draw it, or what to change about it. Without the limit:
+
+```@example figures
+plot(osv; limit=false)
+```
+
+`shade`, the unsafe side, and `crossing`, the place a line meets its limit, are drawn only when
+asked for:
 
 ```@example figures
 plot(osv; shade=true, crossing=true)
 ```
+
+A `NamedTuple` changes a layer. Here the shade and the limit turn red, the shade loses its
+hatching, the limit gets a name of its own and the legend moves inside the axis:
 
 ```@example figures
 plot(osv; shade=(; color=:firebrick, alpha=0.12, hatch=false),
      limit=(; color=:firebrick, label="design limit"), legend=(; position=:rt))
 ```
 
-A map has a `contour` layer in place of lines. It takes the levels and the colors, and
-leaves a value outside the levels blank:
+A map has a `contour` layer in place of lines. This is the same ratio over the power and the
+flow:
 
 ```@example figures
-plot(collapse(study, :T_wall; versus=(power, flow));
-     contour=(; levels=40:20:180, colormap=:Blues))
+map_osv = collapse(study, :osv; versus=(power, flow))
+plot(map_osv)
+```
+
+The layer takes the levels and the colors, and leaves a value outside the levels blank, here
+every ratio below 1.3:
+
+```@example figures
+plot(map_osv; contour=(; levels=[1.3, 2, 3, 5, 8, 12], colormap=:plasma))
 ```
 
 A keyword a layer does not have is an error that lists the ones it does. The entry of `plot`
@@ -101,34 +124,38 @@ layer functions say what each takes.
 ## Change every figure
 
 [`look!`](@ref STREAM.Studies.look!) changes what later figures start from. Keep the old look to
-put it back:
+put it back. Here `ramp` changes the colors the flows take, `limit` draws the limit dotted and
+black, and `axis` closes the box around the axis:
 
 ```@example figures
 saved = look()
-look!(; palette=["#c0392b", "#16a085"], limit=(; color=:black, linestyle=:dot),
-      axis=(; xgridvisible=false))
-fig = plot(required(study, :osv, :T_wall; solve_for=power, versus=flow))
+look!(; ramp=:plasma, limit=(; color=:black, linestyle=:dot),
+      axis=(; topspinevisible=true, rightspinevisible=true))
+fig = plot(osv)
 look!(; saved...)
 fig
 ```
 
 ## Draw into your own axes
 
-For any other arrangement, `plot!` draws an answer into an axis and returns what it drew. The
-layer functions add to that, and the rest is plain Makie:
+For any other arrangement, `plot!` draws an answer into an axis and returns what it drew. Here
+the figure goes into an axis of your own, beside the wall temperature of the same cases. The
+layer functions add the limits and the crossings, and plain Makie marks an operating power:
 
 ```@example figures
+wall = collapse(study, :T_wall; versus=power)
 with_theme(study_theme()) do
-    fig = Figure(size=(860, 360))
+    fig = Figure(size=(860, 440))
     left = Axis(fig[1, 1]; xlabel="Power per plate [kW]", ylabel="OSV ratio")
     margin = plot!(left, osv)
-    limit!(left, margin; inline=true)
+    limit!(left, margin)
     crossings!(left, margin)
-    right = Axis(fig[1, 2]; xlabel="Mass flow [kg/s]", ylabel="Allowed power [kW]")
-    plot!(right, required(study, :osv; solve_for=power, versus=flow))
-    hlines!(right, 60.0; color=:black, linestyle=:dot)
-    text!(right, 0.4, 60.0; text="operating power", align=(:right, :bottom))
-    legend!(fig[1, 3], legend_blocks(margin))
+    right = Axis(fig[1, 2]; xlabel="Power per plate [kW]", ylabel="Wall temperature [°C]")
+    hottest = plot!(right, wall)
+    limit!(right, hottest)
+    vlines!.((left, right), 40.0; color=:black, linestyle=:dot)
+    text!(right, 40.0, 50.0; text="operating power", align=(:left, :bottom), offset=(4, 0))
+    legend!(fig[2, 1:2], legend_blocks(margin, hottest); orientation=:horizontal, tellheight=true)
     fig
 end
 ```

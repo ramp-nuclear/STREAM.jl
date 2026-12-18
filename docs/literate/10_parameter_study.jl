@@ -60,10 +60,13 @@ boils(sol) = any(sol[channel.T] .>= sol[channel.T_sat]) ? "the coolant boils" : 
 
 # ## The sweep
 #
-# [`sweep`](@ref STREAM.Studies.sweep) solves every combination of the values it is given. The
-# limits the design has to respect are declared here, once; these values are for
-# illustration. A [`Label`](@ref STREAM.Studies.Label) gives a name its text, its unit, and the
-# factor that converts to that unit:
+# [`sweep`](@ref STREAM.Studies.sweep) solves every combination of the values it is given. Its
+# second argument is the operating point every case starts from, `name => value` pairs as
+# [`solve_steady`](@ref) takes them. It is empty here, written `Pair[]`, because the pump sets
+# the flow and the cases need no starting values. What to sweep follows, as
+# `parameter => values`. The limits the design has to respect are declared here, once; these
+# values are for illustration. A [`Label`](@ref STREAM.Studies.Label) gives a name its text,
+# its unit, and the factor that converts to that unit:
 
 power, flow = sys.cell.fuel.power, sys.pump.ṁ0
 study = sweep(sys, Pair[], power => (10:10:80) .* 1e3, flow => [0.1, 0.2, 0.3, 0.4];

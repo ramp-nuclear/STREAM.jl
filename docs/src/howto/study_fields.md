@@ -34,7 +34,8 @@ nothing # hide
 ## Draw the solid
 
 Name the solid and the case. `at` has to leave one case, so it takes a value for every
-parameter swept:
+parameter swept. The second argument of `sweep`, the operating point every case starts from, is
+the empty list `Pair[]`, since the pump sets the flow:
 
 ```@example fields
 fuel_T = sys.cell.fuel.T

@@ -36,12 +36,13 @@ nothing # hide
 
 ## Sweep a dimension
 
-A knob is swept like any other parameter. The second argument is the operating point every case
-starts from, here a flow near what this pump drives:
+A knob is swept like any other parameter. The second argument of `sweep` is the operating point
+every case starts from, `name => value` pairs as [`solve_steady`](@ref) takes them. Here it holds
+one, a flow near what this pump drives:
 
 ```@example questions
-study = sweep(sys, [channel.inlet.ṁ => 0.6],
-              gap => [0.0018, 0.0021, 0.0024, 0.0027, 0.0030], power => (30:20:110) .* 1e3;
+gaps = gap => [0.0018, 0.0021, 0.0024, 0.0027, 0.0030]
+study = sweep(sys, [channel.inlet.ṁ => 0.6], gaps, power => (30:20:110) .* 1e3;
               limits=wall => at_most(125.0),
               labels=[gap => Label("Channel gap", "mm", 1e3),
                       power => Label("Power per plate", "kW", 1e-3),
@@ -49,14 +50,38 @@ study = sweep(sys, [channel.inlet.ṁ => 0.6],
                       channel.T => Label("Coolant temperature", "°C")])
 ```
 
-The start matters more here than in the tutorial, where the pump sets the flow. Started from
-the default 0.1 kg/s, some cases of this loop do not converge. At 2.4 mm and 40 kW, a power
-between two of those swept here, the solver even reports success with a wall at 2000 °C,
-where the equations balance but the correlations mean nothing. So plot the worst cell first,
-and look for a point that does not belong with its neighbours:
-
 ```@example questions
 plot(collapse(study, wall; versus=gap))
+```
+
+## Give every case a good start
+
+The start matters more here than in the tutorial, where the pump sets the flow. Here the flow is
+solved for, and without a start the solve begins from the default 0.1 kg/s. These are the same
+gaps without one, at 40 and 80 kW, two powers between those swept above:
+
+```@example questions
+between = power => [40e3, 80e3]
+cold = sweep(sys, Pair[], gaps, between; limits=study.limits, labels=study.labels)
+```
+
+The printed sweep lists a case that did not converge. It does not list the cases where the
+solver reports success for a state that means nothing. A plot of the worst cell shows those:
+
+```@example questions
+plot(collapse(cold, wall; versus=gap))
+```
+
+At 2.4 mm the hottest wall is at 2000 °C at both powers, far from the gaps on either side, so
+the two lines peak on top of each other. The equations balance there, but the correlations mean
+nothing at such a temperature. So plot the worst cell first, and look for a point that does not
+belong with its neighbours. Started from 0.6 kg/s, all ten cases have a result, and no wall
+passes its limit:
+
+```@example questions
+warm = sweep(sys, [channel.inlet.ṁ => 0.6], gaps, between; limits=study.limits,
+             labels=study.labels)
+plot(collapse(warm, wall; versus=gap))
 ```
 
 When no start suits every case, `solver=DynamicSS(Rodas5P())` integrates each one to its steady
@@ -84,8 +109,8 @@ A function of the solution works where a variable does. Here, the largest differ
 wall and the coolant beside it:
 
 ```@example questions
-film(sol) = sol[wall] .- sol[channel.T]
-plot(collapse(study, film => maximum => Label("Wall above coolant", "K"); versus=gap))
+superheat(sol) = sol[wall] .- sol[channel.T]
+plot(collapse(study, superheat => maximum => Label("Wall above coolant", "K"); versus=gap))
 ```
 
 ## Ask for a value that is not a limit

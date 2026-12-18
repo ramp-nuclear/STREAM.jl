@@ -9,7 +9,7 @@ using STREAM
 using STREAM.Components: Pump, HeatExchanger, HeatDiffusion, Slab, ChannelAndContacts
 using STREAM.Assemblies: inseries, symmetric_plate
 using STREAM.Thresholds
-using STREAM.Studies: sweep, collapse, required, holes, at_least, Label
+using STREAM.Studies: sweep, collapse, required, holes, table, at_least, Label
 using STREAM.Utilities: cosine_shape
 using DataFrames: DataFrame
 using ModelingToolkit: @named, mtkcompile
@@ -36,7 +36,9 @@ nothing # hide
 
 A case is a hole when its solve throws or does not converge, when `output` throws, or when
 `check` returns a reason. Use `check` for a state the model solves but does not describe, such
-as boiling in a single-phase channel:
+as boiling in a single-phase channel. The pump here sets the flow, so the cases need no starting
+values, and the second argument of `sweep`, the operating point every case starts from, is the
+empty list `Pair[]`:
 
 ```@example holes
 boils(sol) = any(sol[channel.T] .>= sol[channel.T_sat]) ? "the coolant boils" : nothing
@@ -76,15 +78,27 @@ It stops at the last solved case: nothing is carried on past it. Leave out one c
 to see both:
 
 ```@example holes
-skip(sol) = sol.ps[power] == 4.0e4 && sol.ps[flow] == 0.3 ? "left out" : boils(sol)
+skip(sol) = sol.ps[power] == 6.0e4 && sol.ps[flow] == 0.3 ? "left out" : boils(sol)
 gappy = sweep(sys, Pair[], power => (10:10:80) .* 1e3, flow => [0.2, 0.3]; output=osv, check=skip,
               limits=study.limits, labels=study.labels)
-plot(collapse(gappy, :osv; versus=power))
+left_out = collapse(gappy, :osv; versus=power)
+plot(left_out)
 ```
 
-`bridge=false` leaves the dotted part out, and the line breaks there. When the failed case does
-not matter, `bridge=(; plain=true)` draws the line straight through it, with no mark and nothing in
-the legend. `look!(; bridge=(; plain=true))` does that for every figure.
+`bridge=false` leaves the dotted part out, and the line breaks there:
+
+```@example holes
+plot(left_out; bridge=false)
+```
+
+When the failed case does not matter, `bridge=(; plain=true)` draws the line straight through it,
+with no mark and nothing in the legend:
+
+```@example holes
+plot(left_out; bridge=(; plain=true))
+```
+
+`look!(; bridge=(; plain=true))` does that for every figure.
 
 A map shows the part of the grid beside a hole in grey. `marker` also marks each case:
 
@@ -106,9 +120,29 @@ plot(needed)
 ```
 
 At 40 kW the triangle sits above the lowest flow swept, because the coolant boiled at the flow
-below it and that case gave no result. In the table, `from` and `to` are the
-range that was solved, `gaps` counts the holes inside it, and `across_hole` is true where the
-value was read across one.
+below it and that case gave no result. [`table`](@ref STREAM.UQ.table) says which cases each
+answer was read from, with a row for each power:
+
+```@example holes
+DataFrame(table(needed))[:, [:cell_fuel_power, :value, :from, :to, :gaps, :across_hole]]
+```
+
+`value` is the flow at which the ratio is 1.3, or `NaN` where it does not pass it. `from` and
+`to` are the lowest and highest flow with a result at that power, so the range starts at 0.2 kg/s
+at 40 kW. `gaps` counts the cases with no result between `from` and `to`, and `across_hole` is
+true where `value` was read between two cases that have one of them in between. Every hole in
+this sweep is at the end of a range, so no row has either.
+
+The sweep with the case left out has a hole inside a range. Asked for the power at each flow:
+
+```@example holes
+allowed = required(gappy, :osv; solve_for=power, versus=flow)
+DataFrame(table(allowed))[:, [:pump_ṁ0, :value, :from, :to, :gaps, :across_hole]]
+```
+
+At 0.3 kg/s the case at 60 kW is missing, so `gaps` is 1. The ratio passes 1.3 between the cases
+on either side of it, on the dotted part of the line above, so `across_hole` is true. At 0.2 kg/s
+the cases at 70 and 80 kW boiled: they lie past `to`, so they are not counted.
 
 The [Studies reference](../reference/studies.md) lists every question a study answers and every
 part of a figure.
