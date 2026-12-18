@@ -209,5 +209,44 @@ the roles swapped under reversal. The `ṁ·|ṁ|` form keeps the drop direction
     @unpack inlet, Δp, ṁ = two
     T_in = instream(inlet.T)
     K = LocalLoss.factor(ṁ, A1, A2, μ(liquid, T_in))
-    return flow_relation(two, [Δp ~ -dp(ṁ, ρ(liquid, T_in), K, min(A1, A2))])
+    drop = flow_relation(two, [Δp ~ -dp(ṁ, ρ(liquid, T_in), K, min(A1, A2))])
+    return ModelingToolkit.setmetadata(drop, _AreasKey, (; A1, A2))
+end
+
+"""
+    _AreasKey
+
+The metadata key a [`LocalPressureDrop`](@ref) stores its two areas under, read back by
+[`areas`](@ref).
+"""
+struct _AreasKey end
+
+"""
+    areas(drop) -> NamedTuple
+
+The upstream and downstream flow areas a [`LocalPressureDrop`](@ref) was built with.
+
+# Arguments
+- `drop`: a `LocalPressureDrop` system, such as `ssys.entry`
+
+# Returns
+`(; A1, A2)` [m²], as they were given.
+
+# Throws
+- `ArgumentError`: for a system that is not a `LocalPressureDrop`
+
+# Example
+```jldoctest
+julia> entry = Components.LocalPressureDrop(; name=:entry, A1=2.0e-4, A2=1.0e-4);
+
+julia> Components.areas(entry)
+(A1 = 0.0002, A2 = 0.0001)
+```
+"""
+function areas(sys::ModelingToolkit.AbstractSystem)
+    a = ModelingToolkit.getmetadata(sys, _AreasKey, nothing)
+    isnothing(a) && throw(ArgumentError(
+        "$(nameof(sys)) carries no areas: only a LocalPressureDrop does",
+    ))
+    return a
 end

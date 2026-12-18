@@ -16,9 +16,9 @@ the same ones Python STREAM's documentation uses to show how a calculation is wr
 
 **System.** A set of equations with the variables and parameters they use, and possibly
 subsystems. Every component in STREAM is a function that returns one, such as
-`Resistor(R; name)`, marked `@component` so the system records which function built it. The
-`@named` macro supplies the name: `@named r = Resistor(1.0)` is
-`r = Resistor(1.0; name=:r)`.
+`Resistor(R; name)`, marked `@component` so the system records which function built it, for
+[`built_by`](@ref STREAM.Assemblies.built_by) to read back. The `@named` macro supplies the
+name: `@named r = Resistor(1.0)` is `r = Resistor(1.0; name=:r)`.
 
 **Variable.** A quantity that changes in time, declared as `@variables x(t)`. The solver
 finds its value.
