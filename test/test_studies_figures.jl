@@ -434,6 +434,17 @@ else
         @test marks(Makie.plot(BY_POWER)) == 2
     end
 
+    written(crossing) = filter(p -> p isa Makie.Text,
+                               axis_of(Makie.plot(BY_POWER; crossing)).scene.plots)
+
+    @testset "a crossing's value is not written unless asked" begin
+        @test isempty(written(true))
+    end
+
+    @testset "label=true writes the value at each crossing" begin
+        @test [only(p.text[]) for p in written((; label=true))] == ["18", "27"]
+    end
+
     @testset "crossing=false leaves the crossings out" begin
         @test marks(Makie.plot(BY_POWER; crossing=false)) == 0
     end

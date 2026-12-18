@@ -87,10 +87,11 @@ function shade! end
 
 Mark where each curve of a [`Profile`](@ref) or a [`Collapsed`](@ref) meets its limit.
 
-A line goes down to the axis from each place and, unless `label` is `false`, the value there is
-written in text of size `fontsize`, or of the figure's text for `nothing`. The mark is open
-where the place is read across a case with no result. It draws nothing on any other figure: the points of a `Required`
-are where the limits are met, and a map draws its limit as a contour.
+A dot marks each place, with a line down to the axis, and with `label` the value there is
+written beside the line, in text of size `fontsize`, or of the figure's text for `nothing`. The
+dot is open where the place is read across a case with no result. It draws nothing on any
+other figure: the points of a `Required` are where the limits are met, and a map draws its
+limit as a contour.
 """
 function crossings! end
 

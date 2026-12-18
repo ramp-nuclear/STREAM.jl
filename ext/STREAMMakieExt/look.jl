@@ -23,7 +23,7 @@ const LOOK = Ref{NamedTuple}((;
            fontsize=nothing),
     shade=(; color="#e67e22", alpha=0.07, hatch=true, spacing=12, linewidth=1.0,
            hatch_alpha=0.5),
-    crossing=(; linestyle=:dash, linewidth=1.6, markersize=9, label=true, fontsize=nothing),
+    crossing=(; linestyle=:dash, linewidth=1.6, markersize=9, label=false, fontsize=nothing),
     unmet=(; markersize=12, strokewidth=1.6),
     holes=(; color=("#7f8c8d", 0.22), marker=nothing, markersize=10),
     contour=(; levels=12),

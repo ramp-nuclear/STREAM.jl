@@ -107,11 +107,11 @@ fig_family = plot(profile(study, :T_wall; at=[flow => 0.3], along=z))
 # to breaking the limit. `versus` is the parameter on the horizontal axis:
 
 osv_by_power = collapse(study, :osv; versus=power)
-fig_osv = plot(osv_by_power)
+fig_osv = plot(osv_by_power; crossing=(; label=true))
 
 # The margin falls as the power rises, and the lines for the lowest flows stop where the
-# coolant boils. A dot marks where each line meets the limit, with the power there written
-# under it, read off a straight line between the cases on either side.
+# coolant boils. A dot marks where each line meets the limit, and `label=true` writes the
+# power there under it, read off a straight line between the cases on either side.
 #
 # Two parameters in `versus` make a map, with the limit as a contour and the cases with no
 # result in grey:

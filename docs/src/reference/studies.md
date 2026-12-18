@@ -60,6 +60,7 @@ Here `s` is a parameter the answer leaves free.
 | a parameter told apart by line style or marker | `plot(answer; linestyle=s)` |
 | the unsafe side shaded | `plot(answer; shade=true)` |
 | the place each line of a `profile` meets its limit, which a `collapse` marks without asking | `plot(answer; crossing=true)` |
+| the value at each place a line meets its limit | `plot(answer; crossing=(; label=true))` |
 | the systematic part of the uncertainty band | `plot(answer; band=(; split=true))` |
 | the legend inside the axis, or under it | `plot(answer; legend=(; position=:rt))`, `plot(answer; legend=(; position=:bottom))` |
 | a part left out | `plot(answer; legend=false)` |
