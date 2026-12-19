@@ -29,7 +29,8 @@ sol = solve_steady(sys);
 T_out = sol[sys.ch.T_out]
 
 using CairoMakie
-z = ((1:10) .- 0.5) .* 0.6 ./ 10
+using STREAM.Utilities: cell_centers
+z = cell_centers(sys.ch)
 fig = Figure(size=(600, 350))
 ax = Axis(fig[1, 1]; xlabel="distance along the pipe [m]", ylabel="water temperature [°C]")
 scatterlines!(ax, z, sol[sys.ch.T])
