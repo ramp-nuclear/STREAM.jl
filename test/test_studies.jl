@@ -274,8 +274,20 @@ end
      () -> head_losses([2.0e4]; overrides=[OUTLET_T => 20.0])),
     ("callbacks without times", "pass times",
      () -> sweep(REACTOR, COLD; callbacks=hot_trip())),
-    ("callbacks inside transient", "take them out of transient",
+    ("callbacks inside transient", "callbacks go to sweep itself",
      () -> head_losses([2.0e4]; transient=(; callbacks=hot_trip()))),
+    ("the solver's own callback beside times", "callbacks go to sweep itself",
+     () -> head_losses([2.0e4]; callback=hot_trip())),
+    ("other times to save inside transient", "every run is saved at times",
+     () -> head_losses([2.0e4]; transient=(; saveat=1.5))),
+    ("leaving out the start inside transient", "every run is saved at times",
+     () -> head_losses([2.0e4]; transient=(; save_start=false))),
+    ("other times to save beside times", "every run is saved at times",
+     () -> head_losses([2.0e4]; saveat=1.5)),
+    ("a keyword of the runs beside times", "put it in transient=(; tstops=...)",
+     () -> head_losses([2.0e4]; tstops=[0.1])),
+    ("a solver of transients beside times", "put it in transient=(; solver=...)",
+     () -> head_losses([2.0e4]; solver=Rodas5P())),
     ("a time of the steady state beside times", "t does not go with times",
      () -> head_losses([2.0e4]; t=1.0)),
     ("one time", "a start and an end", () -> head_losses([2.0e4]; times=[0.0])),
@@ -663,9 +675,18 @@ end
 @testset "a transient's case at the time of an event holds the state after it" begin
     kick = DiscreteCallback((u, t, integrator) -> t == 1.0,
                             integrator -> integrator[MESH[1, 1]] += 5.0)
-    run(callbacks) = sweep(REACTOR, COLD; times=0.0:0.5:1.0, solver=DynamicSS(Rodas5P()),
-                           callbacks).solutions[3][MESH[1, 1]]
-    @test run(kick) ≈ run(nothing) + 5.0 rtol = 1e-6
+    run(; kwargs...) = sweep(REACTOR, COLD; times=0.0:0.5:1.0, solver=DynamicSS(Rodas5P()),
+                             kwargs...).solutions[3][MESH[1, 1]]
+    @test run(; callbacks=kick, machines=[TRIP]) ≈ run() + 5.0 rtol = 1e-6
+end
+
+@testset "a time inside a run that was not saved is an error that names it" begin
+    # It drops the next time to save, 2 s.
+    lost = DiscreteCallback((u, t, integrator) -> t == 1.0,
+                            integrator -> pop!(integrator.opts.saveat);
+                            save_positions=(false, false))
+    @test_throws "did not save its state at 2.0 s" sweep(LOOP, Pair[]; times=0.0:1.0:3.0,
+                                                         callbacks=lost)
 end
 
 @testset "a transient whose $what fails is a hole at every time" for (what, kwargs, reason) in (

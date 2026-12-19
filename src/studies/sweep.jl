@@ -226,12 +226,11 @@ others: one whose solve throws or does not converge, or that `check` turns down,
 hole, which [`holes`](@ref) lists with its reason.
 
 With `times`, the study has one more parameter, `:time`, after those swept. Each combination is
-solved to steady state at `first(times)`, and the transient runs from it with every parameter at
-the value it had there, except those `overrides` changes. A case is one run at one of the
-`times`. At a time an event falls on it holds the state after the event, and what a run saves
-at an event between the `times` is in no case. A run that stops early has no result past its
-last state, and one that fails with nothing saved past its start, or that `check` turns down, has
-none at any time.
+solved to steady state at `first(times)`, and a transient runs from it with every parameter held
+there, except those `overrides` changes. A case is one run at one of the `times`, after any event
+at that time; what a run saves between the `times` is in no case. A run that stops early has no
+result past its last state. One that `check` turns down, that saved nothing past its start,
+has none at any time.
 
 ```julia
 study = sweep(ssys, Pair[], ssys.fuel.power => 1e4:1e4:8e4, ssys.pump.ṁ0 => [0.2, 0.3];
@@ -265,8 +264,9 @@ trips = sweep(ssys, Pair[], ssys.fuel.power => 1e4:1e4:8e4; times=0.0:0.1:10.0,
 - `limits`: `quantity => at_least(value)` or `quantity => at_most(value)` pairs
 - `labels`: `name => Label(text, unit, scale)` pairs, for parameters and quantities. Time is
   `Label("Time", "s")` unless `:time` is given another
-- `solver`, `kwargs...`: forwarded to `solve_steady`, with `times` too. `maxiters` bounds a case
-  that does not converge
+- `solver`, `kwargs...`: forwarded to `solve_steady`. `maxiters` bounds a case that does not
+  converge. With `times` they are still those of the steady solves, and only `abstol`, `reltol`
+  and `maxiters` are taken beside `solver`
 - `times`: the times to save each transient at, two or more
 - `overrides`: `parameter => value` pairs that change at `first(times)`, as for
   [`solve_transient`](@ref STREAM.solve_transient). An override of a swept parameter leaves the
@@ -275,10 +275,11 @@ trips = sweep(ssys, Pair[], ssys.fuel.power => 1e4:1e4:8e4; times=0.0:0.1:10.0,
   that keeps something of its own from one run to the next has to clear it in its `initialize`.
   One that sets a parameter changes it at the earlier times too, unless it is a discrete variable
   of the model
-- `machines`: every `StateMachine` the model or the callbacks read, reset before each case. One
-  left out stays tripped in the cases after the first that trips it
-- `transient`: the other keywords of `solve_transient`, such as `(; solver=FBDF(), reltol=1e-8)`.
-  The band of a run takes its `solver`, `abstol`, `reltol` and `initializealg`, and no other
+- `machines`: every `StateMachine` the model or the callbacks read, reset before
+  each case. One left out stays tripped in the cases after the first that trips it
+- `transient`: the keywords of `solve_transient` for the runs, such as
+  `(; solver=FBDF(), reltol=1e-8)`. The band of a run takes its `solver`, `abstol`, `reltol` and
+  `initializealg`, and no other
 
 # Returns
 A [`Sweep`](@ref), to ask with [`profile`](@ref), [`field`](@ref), [`collapse`](@ref) and
@@ -286,9 +287,9 @@ A [`Sweep`](@ref), to ask with [`profile`](@ref), [`field`](@ref), [`collapse`](
 
 # Throws
 - `ArgumentError`: for a parameter `ssys` does not have, one with no values or with the name
-  of a column of the answers, or a `t` other than 0 with `uncertainties`. Also for an override of
-  what is not a parameter, a keyword of a transient without `times`, and `uncertainties` with
-  `callbacks` or `machines`
+  of a column of the answers, or a `t` other than 0 with
+  `uncertainties`. Also for a keyword of a transient without `times` or outside `transient`, one
+  that saves at other times, an override of what is not a parameter, and `uncertainties` with `callbacks` or `machines`
 - a case's own error, when no case gave a result
 """
 function sweep(
@@ -312,15 +313,16 @@ function sweep(
     foreach(a -> _check_axis(ssys, a...), axes)
     allunique(_column.(isnothing(times) ? parameters : [parameters; :time])) ||
         throw(ArgumentError("a parameter is swept twice"))
+    limits, labels = _pairs.((limits, labels))
     run = _run(times; overrides, callbacks, machines, transient)
     _check_start(run, uncertainties; kwargs...)
+    _check_keywords(run, solver, kwargs)
     _check_parameters(ssys, first.(overrides))
     levels = Vector{Float64}[sort!(unique(Float64.(last(a)))) for a in axes]
     cases = map(Iterators.product(levels...)) do values
         _attempt(ssys, [op; parameters .=> values], run; output, check, uncertainties, solver,
                  kwargs...)
     end
-    labels = _pairs(labels)
     if !isnothing(run)
         cases = [_at_time(case, k) for case in cases, k in eachindex(run.times)]
         parameters, levels = [parameters; :time], [levels; [run.times]]
@@ -330,7 +332,7 @@ function sweep(
     solutions, outputs = map(first, cases), map(last, cases)
     all(s -> s isa Hole, solutions) && foreach(h -> _threw(h) && throw(h.error), solutions)
     return Sweep(ssys, parameters, levels, solutions, outputs, !isempty(uncertainties),
-                 _pairs(limits), labels)
+                 limits, labels)
 end
 
 """
@@ -347,10 +349,29 @@ function _run(::Nothing; callbacks, given...)
 end
 function _run(times; overrides, callbacks, machines, transient)
     length(times) > 1 || throw(ArgumentError("times needs a start and an end"))
-    isdisjoint(keys(transient), (:overrides, :callbacks)) || throw(ArgumentError(
-        "overrides and callbacks are keywords of sweep itself: take them out of transient"))
     return (; times=sort!(unique(Float64.(times))), overrides, callbacks, machines, transient,
             getters=Dict{Any,Any}())
+end
+
+"""
+    _check_keywords(run, solver, steady)
+
+Throw an `ArgumentError` when a `run` is given a keyword that `sweep` sets itself, or when
+`solver` or the other keywords of its `steady` solve are not for a steady solve.
+"""
+_check_keywords(::Nothing, _, _) = nothing
+function _check_keywords((; transient), solver, steady)
+    misplaced = collect(Symbol, keys(steady))
+    given = [misplaced; keys(transient)...]
+    any(startswith("save") ∘ string, given) && throw(ArgumentError(
+        "every run is saved at times: take out saveat and the other save keywords"))
+    isdisjoint(given, (:overrides, :callbacks, :callback)) || throw(ArgumentError(
+        "overrides and callbacks go to sweep itself, by those names, and not in transient"))
+    setdiff!(misplaced, (:abstol, :reltol, :maxiters))
+    solver isa SciMLBase.AbstractODEAlgorithm && push!(misplaced, :solver)
+    isempty(misplaced) || throw(ArgumentError(
+        "the steady solves take a steady solver, abstol, reltol and maxiters, and not this " *
+        "$(first(misplaced)): put it in transient=(; $(first(misplaced))=...)"))
 end
 
 """
@@ -456,9 +477,13 @@ function _solve_case(ssys, op, run; output, check, uncertainties, solver, kwargs
         uq(local_sensitivities(problem), uncertainties...)
     end
     saved = _as_study(sol, outputs, getters)
-    # A time that was not saved is past the end of the run, where the last case is the hole.
-    kept = [something(findfirst(==(t), only(saved.levels)), lastindex(saved.solutions))
-            for t in times]
+    kept = map(times) do t
+        k = findfirst(==(t), only(saved.levels))
+        isnothing(k) || return k
+        # Past the end of a run that stopped early, the last case is the hole.
+        t > last(sol.t) || error("the run did not save its state at $t s")
+        return lastindex(saved.solutions)
+    end
     return saved.solutions[kept], saved.outputs[kept]
 end
 
