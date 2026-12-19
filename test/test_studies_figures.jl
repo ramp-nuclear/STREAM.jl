@@ -45,6 +45,11 @@ else
                          given_sweep(plate, :power => [3.0e4, 4.0e4], :flow => [0.3];
                                      limits=LIMITS, labels=LABELS))
 
+    # A wall that heats with time at three powers, whose run at 30 kW stopped at 2 s.
+    const RUNS = given_sweep((p, t) -> p == 3.0e4 && t > 2 ? "stopped" : (; wall=50 + p * t / 1e3),
+                             :power => [1.0e4, 2.0e4, 3.0e4], :time => 0:4;
+                             limits=LIMITS, labels=LABELS)
+
     const BY_POWER = collapse(GIVEN, :rise; versus=:power)
     const MAP = collapse(GIVEN, :rise; versus=(:power, :flow))
     const ALLOWED = required(GIVEN, :rise, :wall; solve_for=:power, versus=:flow)
@@ -128,6 +133,7 @@ else
         ("field", CELLS),
         ("curve taken over a parameter",
          collapse(GIVEN, :rise; versus=:power, over=:flow => maximum)),
+        ("map of runs that stopped early", collapse(RUNS, :wall; versus=(:time, :power))),
     )
 
     @testset "a $name is drawn" for (name, answer) in EVERY
@@ -262,6 +268,11 @@ else
     @testset "the title says an answer is the worst over a parameter given alone" begin
         fig = Makie.plot(collapse(GIVEN, :rise; versus=:power, over=:flow))
         @test axis_of(fig).title[] == "worst over Flow from 0.2 to 0.3 kg/s"
+    end
+
+    @testset "the line of a run that stopped early ends at its last time" begin
+        line = last(draw(collapse(RUNS, :wall; versus=:time)).lines)
+        @test line.x[findall(!isnan, line.y)] == [0, 1, 2]
     end
 
     @testset "drawing a required answer with no versus says $what" for (what, study, message) in (

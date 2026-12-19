@@ -495,9 +495,9 @@ end
 Parameter studies: one compiled system solved over a grid of parameter values, and the usual
 questions asked of the result.
 
-[`sweep`](@ref) solves the grid, with the limits the design has to respect declared on it once
-by [`at_least`](@ref) and [`at_most`](@ref), and `merge` makes one study of two sweeps of the
-same question. [`profile`](@ref) gives a quantity cell by cell, [`field`](@ref) gives one over a
+[`sweep`](@ref) solves the grid, a steady state in each case or a transient from it, with the
+limits the design has to respect declared on it once by [`at_least`](@ref) and
+[`at_most`](@ref), and `merge` makes one study of two sweeps of the same question. [`profile`](@ref) gives a quantity cell by cell, [`field`](@ref) gives one over a
 solid, each in the cases of a study or in one solution, and [`collapse`](@ref) reduces each case
 to one number, such as the smallest margin. [`required`](@ref) turns the question around and
 gives the value of a parameter at which a limit is met, and [`binding`](@ref) the limit met
@@ -518,16 +518,17 @@ loaded, as `STREAMMeasurementsExt` does for [`UQ.measurements`](@ref STREAM.UQ.m
 Without a Makie backend they have no methods.
 """
 module Studies
-using ModelingToolkit: Symbolics, unknowns
+using ModelingToolkit: Symbolics, parameters, unknowns
 using OrdinaryDiffEq: SciMLBase
 using OrdinaryDiffEq.SciMLBase: NonlinearSolution, ODESolution, successful_retcode
 using Statistics: mean
 using SymbolicIndexingInterface: Timeseries, is_parameter, is_parameter_timeseries,
     parameter_values_at_time
-using ..Components: Slab, Cylinder, body
+using ..Components: Slab, Cylinder, body, reset!
 using ..Components: Instant   # a model at one time, private to Components
-using ..STREAM: solve_steady
-using ..UQ: UQ, SteadyUQ, local_sensitivities, table, uq
+using ..STREAM: solve_steady, solve_transient
+using ..UQ: UQ, SteadyUQ, TransientUQ, local_sensitivities, table, uq
+using ..UQ: _check_parameters
 include("studies/sweep.jl")
 include("studies/answers.jl")
 include("studies/required.jl")
