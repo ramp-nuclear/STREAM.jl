@@ -43,8 +43,9 @@ else
             :power => (10:10:50) .* 1e3, :flow => [0.2, 0.3, 0.4];
             limits=[:rise => at_most(30.0), :wall => at_most(80.0), :T => at_most(90.0)],
             labels=[:power => Label("Power", "kW", 1e-3), :flow => Label("Flow", "kg/s"),
-                    :rise => Label("Coolant rise", "K"), :T => Label("Temperature", "°C"),
-                    :wall => Label("Wall temperature", "°C")])
+                    :rise => Label("Coolant temperature rise", "K"),
+                    :wall => Label("Wall temperature", "°C"),
+                    :T => Label("Temperature", "°C")])
         whole, cornerless = sweep_without(), sweep_without((5.0e4, 0.2))
         # A line has a case with no result between two solved ones at 0.3 kg/s.
         gappy = sweep_without((5.0e4, 0.2), (3.0e4, 0.3))

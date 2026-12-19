@@ -355,6 +355,21 @@ else
         @test shape(axis_of(fig)) ≈ /(look().size.lines...) rtol = 0.01
     end
 
+    # A wide figure with a short legend, of one entry for each of two flows, under its axes.
+    function axes_width_over_legend(; kwargs...)
+        fig = laid_out(Makie.plot(BY_POWER; figure=(; size=(600, 360)), limit=false,
+                                  crossing=false, legend=(; position=:bottom, kwargs...)))
+        return first(width_height(axis_of(fig).scene))
+    end
+
+    @testset "a short legend under the axes of a figure given a size does not narrow them" begin
+        @test axes_width_over_legend() == axes_width_over_legend(; tellwidth=false)
+    end
+
+    @testset "a legend told to give its width to a figure given a size does" begin
+        @test axes_width_over_legend(; tellwidth=true) < axes_width_over_legend()
+    end
+
     @testset "every panel has the look's shape" begin
         fig = laid_out(Makie.plot(BY_POWER; col=:flow))
         panels = filter(b -> b isa Makie.Axis, fig.content)

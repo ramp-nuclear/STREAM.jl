@@ -66,7 +66,8 @@ layer, such as `lines=(; linewidth=1)`, is drawn as given.
 
 The legend at the right takes width from the axes, so a narrow figure puts it under them,
 with `legend=(; position=:bottom)`, where the entries of each block fill as many columns as
-the figure's width holds. This one is 85 mm wide, for a journal column, in 8 pt text:
+the figure's width holds. There it takes height from the axes of a figure given a size, and no
+width. This one is 85 mm wide, for a journal column, in 8 pt text:
 
 ```@example figures
 plot(osv; figure=(; size=(241, 250), fontsize=8), legend=(; position=:bottom))
