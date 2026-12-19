@@ -586,6 +586,13 @@ end
     @test [r.value for r in rows] == [3.0, 1.0, 6.0, 2.0]
 end
 
+@testset "cases on either side of a solved one print apart where at leaves it out" begin
+    study = given_sweep((a, b) -> b == 3 ? (; y=b) : "left out", :a => [1], :b => 1:5)
+    @test endswith(sprint(show, MIME"text/plain"(), profile(study, :y; at=:b => [1, 2, 4, 5])),
+                   "\n  no result at a = 1, b = 1 to 2: left out" *
+                   "\n  no result at a = 1, b = 4 to 5: left out")
+end
+
 @testset "cases side by side with one reason print as one line" begin
     study = given_sweep((a, b) -> b > a ? "left out" : (; y=b), :a => 1:2, :b => 1:4)
     @test endswith(sprint(show, MIME"text/plain"(), study),

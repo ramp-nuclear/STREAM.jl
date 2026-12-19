@@ -146,9 +146,11 @@ struct Sweep{S,N,C<:AbstractArray{<:Any,N},O<:AbstractArray{<:Any,N},R}
     limits::Vector{Pair}
     labels::Vector{Pair}
     over::R  # the Reduction that made it, in an answer asked with `over`, or nothing
+    places::Vector{Vector{Int}}  # of the levels, among those solved before `at` chose
 end
 Sweep(ssys, parameters, levels, solutions, outputs, banded, limits, labels) =
-    Sweep(ssys, parameters, levels, solutions, outputs, banded, limits, labels, nothing)
+    Sweep(ssys, parameters, levels, solutions, outputs, banded, limits, labels, nothing,
+          collect.(eachindex.(levels)))
 
 """
     _as_study(sol) -> Sweep
@@ -713,7 +715,7 @@ function _select(s::Sweep, at)
     # `map` keeps the array of a sweep with nothing swept, which indexing would unwrap.
     cases = map(CartesianIndex, Iterators.product(kept...))
     return Sweep(s.ssys, s.parameters, getindex.(s.levels, kept), s.solutions[cases],
-                 s.outputs[cases], s.banded, s.limits, s.labels)
+                 s.outputs[cases], s.banded, s.limits, s.labels, s.over, kept)
 end
 
 """
@@ -792,7 +794,7 @@ function _over(s::Sweep, (axis, reducer)::Pair)
     end
     return Sweep(s.ssys, s.parameters[rest], s.levels[rest], solutions,
                  map(Returns(nothing), cases), s.banded, s.limits, s.labels,
-                 Reduction(s, axis, reducer, cases))
+                 Reduction(s, axis, reducer, cases), s.places[rest])
 end
 
 """
@@ -947,12 +949,15 @@ end
     _hole_runs(study) -> Vector
 
 The indices of the cases with no result, in lists of those side by side along the last parameter
-that have one reason.
+that have one reason. Two cases with a solved value between them that `at` left out are not side
+by side.
 """
 function _hole_runs(s::Sweep)
     runs = Vector{CartesianIndex}[]
-    beside = CartesianIndex(ntuple(d -> Int(d == ndims(s.solutions)), ndims(s.solutions)))
-    joins(I, J) = J - I == beside && s.solutions[I].reason == s.solutions[J].reason
+    place(I) = getindex.(s.places, Tuple(I))
+    beside = [d == ndims(s.solutions) for d in 1:ndims(s.solutions)]
+    joins(I, J) = place(J) - place(I) == beside &&
+                  s.solutions[I].reason == s.solutions[J].reason
     for I in sort(last(_cases(s)); by=Tuple)
         !isempty(runs) && joins(last(last(runs)), I) ? push!(last(runs), I) : push!(runs, [I])
     end
