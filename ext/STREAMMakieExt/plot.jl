@@ -79,7 +79,7 @@ function Makie.plot(
         end
         scale = _scale(fig.scene)
         _keys!(fig, drawn, _layer(:colorbar, colorbar, scale),
-               _layer(:legend, legend, scale))
+               _layer(:legend, legend, scale); sized=haskey(given, :size))
         isnothing(col) || isempty(_subtitle(a)) || Makie.Label(
             fig[0, 1:length(axes)], _subtitle(a); color=look().ink)
         haskey(given, :size) || resize_to_layout!(fig)
@@ -395,14 +395,15 @@ _bound(a::Union{Collapsed,Required}) =
     "$(a.bound) bound" * (a.sigma == 1 ? "" : ", $(_number(a.sigma))σ")
 
 """
-    _keys!(fig, drawn, colorbar, legend)
+    _keys!(fig, drawn, colorbar, legend; sized)
 
 Add the color bar and the legend of the panels `drawn` to a figure. A map or a field has its
 color bar at the right. The legend goes where its `position` says, or with none, at the right
 of lines and under a map or a field. A legend under the axes stacks its blocks, each in as
-many columns as fit the width of the figure, as [`_wrap!`](@ref) finds.
+many columns as fit the width of the figure, as [`_wrap!`](@ref) finds. `sized` says whether
+the figure was given a size. The axes then fill its width, whatever that of the legend.
 """
-function _keys!(fig, drawn, colorbar, legend)
+function _keys!(fig, drawn, colorbar, legend; sized)
     panels = length(drawn)
     surface = !_islines(first(drawn).answer)
     barred = surface && !isnothing(colorbar)
@@ -420,7 +421,8 @@ function _keys!(fig, drawn, colorbar, legend)
     if position === :bottom
         # Measured before the legend is added, whose own width would count.
         room = _room(fig)
-        _wrap!(legend!(fig[2, 1:columns], blocks; tellheight=true, rest...), blocks, room)
+        _wrap!(legend!(fig[2, 1:columns], blocks; tellheight=true, tellwidth=!sized, rest...),
+               blocks, room)
     elseif position === :right
         legend!(fig[1, columns + 1], blocks; rest...)
     else
