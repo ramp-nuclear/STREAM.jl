@@ -73,6 +73,7 @@ Here `s` is a parameter the answer leaves free.
 | a part left out | `plot(answer; legend=false)` |
 | a part restyled | `plot(answer; limit=(; color=:black, label="design limit"))` |
 | a line straight through a case with no result | `plot(answer; bridge=(; plain=true))` |
+| which values were read across a case with no result | `plot(answer; across_hole=true)` |
 | other levels or colors on a map | `plot(answer; contour=(; levels=1:0.5:4, colormap=:inferno))` |
 | several answers in one figure, or lines of your own | `plot!(ax, answer)` |
 | the same look on every figure | `look!(; palette=["#c0392b", "#16a085"])` |
@@ -142,6 +143,7 @@ STREAM.Studies.limit!
 STREAM.Studies.shade!
 STREAM.Studies.crossings!
 STREAM.Studies.unmet!
+STREAM.Studies.across_hole!
 STREAM.Studies.holes!
 STREAM.Studies.legend!
 STREAM.Studies.legend_blocks

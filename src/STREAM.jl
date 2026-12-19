@@ -535,7 +535,7 @@ include("studies/drawing.jl")
 export sweep, holes, at_least, at_most, issafe, Label, Limit, Sweep
 export profile, collapse, field, required, binding, crossings, table
 export AbstractAnswer, Profile, Collapsed, Field, Required, cell_outlines, cell_axes
-export look, look!, study_theme, limit!, shade!, crossings!, unmet!, holes!
+export look, look!, study_theme, limit!, shade!, crossings!, unmet!, across_hole!, holes!
 export legend!, legend_blocks
 end
 
