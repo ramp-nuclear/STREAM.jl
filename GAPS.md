@@ -211,8 +211,6 @@ What remains:
   where the model settles instead of jumping to the nearest root, so seeding the flows reaches
   the forced-flow state of a LOFA model. The one trap: the flow unknowns `mtkcompile` keeps
   must start away from zero. Started at zero, the solve stays there and fails.
-- **`stream.viz`**, plots of steady-state sweeps. Worth doing when parameter studies move here,
-  starting with its inverse query, the parameter value at which a quantity meets a limit.
 - **Sign constraints on the solve**, Python's `create_constraints`, as `isoutofdomain` here.
   Low value, and never on ṁ: a LOFA reverses the heated channel, which is the result being
   computed.
@@ -320,6 +318,9 @@ Verified as matching, so they need not be re-investigated:
   a rebuild.
 - **Heat transfer and friction models are values** a channel is handed, and the heat transfer
   ones carry an explicit property basis, where Python hard-codes the basis per branch.
+- **Parameter studies judge the bound they draw.** `Studies.required` follows whichever edge of
+  the uncertainty band is asked for to the limit. Python's `stream.viz` reads the value off the
+  nominal curve even where the figure shows the lower bound.
 - **One state machine drives every control action**, with each transition root-found at its
   exact instant. Python's `main` polls at output times; `stream-next` adds root-finding for the
   trips that supply a margin function.
