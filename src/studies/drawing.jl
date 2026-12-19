@@ -26,8 +26,9 @@ one there, so `look!(; shade=(; alpha=0.15))` keeps the rest of the shading.
 - `figure`, `axis`: attributes for every Makie `Figure` and `Axis`. The `fontsize` of `figure`
   sets the size of all the text. The look's widths, marker sizes and gaps are for text of size
   13 and scale with `fontsize`
-- `lines`, `bridge`, `band`, `limit`, `shade`, `crossing`, `unmet`, `holes`, `contour`, `cells`,
-  `colorbar`, `legend`: the layers of `plot(answer)`, each with the keywords it takes
+- `lines`, `bridge`, `band`, `limit`, `shade`, `crossing`, `unmet`, `across_hole`, `holes`,
+  `contour`, `cells`, `colorbar`, `legend`: the layers of `plot(answer)`, each with the
+  keywords it takes
 
 # Throws
 - `ArgumentError`: for an entry the look does not have, or a keyword its layer does not take
@@ -91,9 +92,8 @@ Mark where each curve of a [`Profile`](@ref) or a [`Collapsed`](@ref) meets its 
 adds them to a `Collapsed` without asking, and to a `Profile` only when asked.
 
 A dot marks each place, with a line down to the axis, and with `label` the value there is
-written beside the line, in text of size `fontsize`, or of the figure's text for `nothing`. The
-dot is open where the place is read across a case with no result. On a `Required`, a map or a
-field it draws nothing.
+written beside the line, in text of size `fontsize`, or of the figure's text for `nothing`. On a
+`Required`, a map or a field it draws nothing.
 """
 function crossings! end
 
@@ -107,11 +107,20 @@ names each:
 - a circle or a cross there, where every solved value is safe or unsafe and the curve is
   heading to the limit on neither side
 - diamonds, at every crossing, where the limit is met more than once
-- an open circle on a value read across a case with no result
 
 A value of `versus` with no result at all has no mark, and the line is bridged there.
 """
 function unmet! end
+
+"""
+    across_hole!(ax, drawn; markersize, strokewidth)
+
+Mark with an open circle each value read across a case with no result, between the solved cases
+on either side: a point of a [`Required`](@ref) whose `across_hole` is true in the
+[`table`](@ref STREAM.UQ.table), or a place where the curve of a [`Collapsed`](@ref) meets its
+limit. `plot` adds the circles only when asked. On a map or a field it draws nothing.
+"""
+function across_hole! end
 
 """
     holes!(ax, drawn; color, marker, markersize)

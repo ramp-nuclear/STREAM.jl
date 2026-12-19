@@ -30,6 +30,7 @@ against two, and the solid's own cells for a [`Field`](@ref STREAM.Studies.Field
 | `shade` | no | the unsafe side, [`shade!`](@ref STREAM.Studies.shade!) |
 | `crossing` | on a `Collapsed` | where each curve meets its limit, [`crossings!`](@ref STREAM.Studies.crossings!); `(; label=true)` writes the value there |
 | `unmet` | yes | limits not met in the solved range, [`unmet!`](@ref STREAM.Studies.unmet!) |
+| `across_hole` | no | which values were read across a case with no result, [`across_hole!`](@ref STREAM.Studies.across_hole!) |
 | `holes` | yes | the part of a map with no result, [`holes!`](@ref STREAM.Studies.holes!) |
 | `colorbar`, `legend` | yes | the keys. The legend's `position` is `:right`, `:bottom`, or `:lt`, `:lb`, `:rt` or `:rb` inside the axis; without one it is at the right of lines and under a map or a field |
 
@@ -48,6 +49,7 @@ function Makie.plot(
     shade=false,
     crossing=a isa Collapsed,
     unmet=true,
+    across_hole=false,
     holes=true,
     colorbar=true,
     legend=true,
@@ -71,6 +73,7 @@ function Makie.plot(
             _add!(shade!, ax, d, shade)
             _add!(crossings!, ax, d, crossing)
             _add!(unmet!, ax, d, unmet)
+            _add!(across_hole!, ax, d, across_hole)
             _add!(holes!, ax, d, holes)
             return d
         end
@@ -91,7 +94,7 @@ end
 Draw an answer into an axis, without its limits or a legend, and return what was drawn for
 [`limit!`](@ref STREAM.Studies.limit!), [`shade!`](@ref STREAM.Studies.shade!),
 [`crossings!`](@ref STREAM.Studies.crossings!), [`unmet!`](@ref STREAM.Studies.unmet!),
-[`holes!`](@ref STREAM.Studies.holes!) and
+[`across_hole!`](@ref STREAM.Studies.across_hole!), [`holes!`](@ref STREAM.Studies.holes!) and
 [`legend_blocks`](@ref STREAM.Studies.legend_blocks) to add to.
 
 The keywords are those of `plot`. `rows` draws only some of the answer's rows, and `col` names
