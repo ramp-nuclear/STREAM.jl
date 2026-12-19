@@ -278,7 +278,7 @@ trips = sweep(ssys, Pair[], ssys.fuel.power => 1e4:1e4:8e4; times=0.0:0.1:10.0,
   that keeps something of its own from one run to the next has to clear it in its `initialize`.
   One that sets a parameter changes it at the earlier times too, unless it is a discrete variable
   of the model
-- `machines`: every `StateMachine` the model or the callbacks read, reset before
+- `machines`: every `StateMachine` the model or the callbacks read, or the only one, reset before
   each case. One left out stays tripped in the cases after the first that trips it
 - `transient`: the keywords of `solve_transient` for the runs, such as
   `(; solver=FBDF(), reltol=1e-8)`. The band of a run takes its `solver`, `abstol`, `reltol` and
@@ -316,10 +316,10 @@ function sweep(
     foreach(a -> _check_axis(ssys, a...), axes)
     allunique(_column.(isnothing(times) ? parameters : [parameters; :time])) ||
         throw(ArgumentError("a parameter is swept twice"))
-    limits, labels = _pairs.((limits, labels))
+    overrides, limits, labels = _pairs.((overrides, limits, labels))
     allunique(_column.(first.(limits))) || throw(ArgumentError(
         "limits names a quantity twice, and a quantity takes one limit"))
-    run = _run(times; overrides, callbacks, machines, transient)
+    run = _run(times; overrides, callbacks, machines=_machines(machines), transient)
     _check_start(run, uncertainties; kwargs...)
     _check_keywords(run, solver, kwargs)
     _check_parameters(ssys, first.(overrides))
@@ -340,6 +340,9 @@ function sweep(
                  limits, labels)
 end
 
+_machines(machine::StateMachine) = [machine]
+_machines(machines) = collect(StateMachine, machines)
+
 """
     _run(times; overrides, callbacks, machines, transient) -> NamedTuple or nothing
 
@@ -353,9 +356,9 @@ function _run(::Nothing; callbacks, given...)
     return nothing
 end
 function _run(times; overrides, callbacks, machines, transient)
+    times = sort!(unique(Float64.(times)))
     length(times) > 1 || throw(ArgumentError("times needs a start and an end"))
-    return (; times=sort!(unique(Float64.(times))), overrides, callbacks, machines, transient,
-            getters=Dict{Any,Any}())
+    return (; times, overrides, callbacks, machines, transient, getters=Dict{Any,Any}())
 end
 
 """

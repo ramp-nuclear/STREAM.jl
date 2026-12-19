@@ -525,7 +525,7 @@ using OrdinaryDiffEq.SciMLBase: NonlinearSolution, ODESolution, successful_retco
 using Statistics: mean
 using SymbolicIndexingInterface: Timeseries, is_parameter, is_parameter_timeseries,
     parameter_values_at_time
-using ..Components: Slab, Cylinder, body, reset!
+using ..Components: Slab, Cylinder, StateMachine, body, reset!
 using ..Components: Instant   # a model at one time, private to Components
 using ..STREAM: solve_steady, solve_transient
 using ..UQ: UQ, SteadyUQ, TransientUQ, local_sensitivities, table, uq

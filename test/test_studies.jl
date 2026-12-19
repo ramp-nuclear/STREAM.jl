@@ -291,6 +291,7 @@ end
     ("a time of the steady state beside times", "t does not go with times",
      () -> head_losses([2.0e4]; t=1.0)),
     ("one time", "a start and an end", () -> head_losses([2.0e4]; times=[0.0])),
+    ("one time given twice", "a start and an end", () -> head_losses([2.0e4]; times=[0.0, 0.0])),
     ("two limits on one quantity", "a quantity takes one limit",
      () -> sweep(LOOP, Pair[]; output=rise, limits=[:rise => at_least(2.0), :rise => at_most(5.0)])),
     ("an uncertainty of a run with a trip", "do not go with callbacks or machines",
@@ -687,6 +688,11 @@ end
     run(; kwargs...) = sweep(REACTOR, COLD; times=0.0:0.5:1.0, solver=DynamicSS(Rodas5P()),
                              kwargs...).solutions[3][MESH[1, 1]]
     @test run(; callbacks=kick, machines=[TRIP]) ≈ run() + 5.0 rtol = 1e-6
+end
+
+@testset "one machine and one override need no list around them" begin
+    study = head_losses([2.0e4]; machines=TRIP, overrides=HEAD => 1.0e4)
+    @test [o.face for o in study.outputs[1, :]] == [o.face for o in LOSSES.outputs[1, :]]
 end
 
 @testset "a time inside a run that was not saved is an error that names it" begin
