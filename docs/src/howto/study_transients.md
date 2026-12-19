@@ -3,7 +3,9 @@
 A transient solution is a study of its time. [`collapse`](@ref STREAM.Studies.collapse),
 [`profile`](@ref STREAM.Studies.profile), [`field`](@ref STREAM.Studies.field) and
 [`required`](@ref STREAM.Studies.required) take it as they take a
-[`sweep`](@ref STREAM.Studies.sweep), with `:time` as the parameter. The example is the plate of
+[`sweep`](@ref STREAM.Studies.sweep), with `:time` as the parameter. A sweep can also solve a
+transient in each of its cases, and [the last sections](@ref sweep-transients) do. The example is
+the plate of
 [A parameter study](../tutorials/10_parameter_study.md) with fewer cells, in a loop with a
 flywheel. Its reactor trips when the flow falls below 0.4 kg/s, and the rods start to move 0.3 s
 after that signal:
@@ -14,9 +16,11 @@ using STREAM.Components: Pump, Inertia, HeatExchanger, HeatDiffusion, Slab, Chan
 using STREAM.Components: PointKinetics, ReactivityController, StateMachine, machine_callbacks,
     reset!
 using STREAM.Assemblies: inseries, symmetric_plate
-using STREAM.Studies: profile, collapse, field, required, table
+using STREAM.Studies: sweep, profile, collapse, field, required, binding, table, at_least,
+    at_most, Label
+using STREAM.Thresholds
 using STREAM.Utilities: cosine_shape
-using ModelingToolkit: @named, mtkcompile
+using ModelingToolkit: @named, @parameters, mtkcompile
 using OrdinaryDiffEq: Rodas5P
 using OrdinaryDiffEqNonlinearSolve: BrownFullBasicInit
 using SteadyStateDiffEq: DynamicSS
@@ -28,6 +32,7 @@ rods = ReactivityController(; machine) do state, t_state, t
 end
 @named pk = PointKinetics(rods)
 
+@parameters power = 4.0e4
 n = 10
 z_edges = range(0.0, 0.6; length=n + 1)
 plate = Slab(; x=range(0.0, 0.00127; length=5), z=z_edges, y=0.063,
@@ -39,7 +44,7 @@ plate = Slab(; x=range(0.0, 0.00127; length=5), z=z_edges, y=0.063,
 @named flywheel = Inertia(4.0e4)
 @named hx = HeatExchanger(40.0)
 @named loop = assembly([inseries(pump, flywheel, hx, cell.ch, pump), pump.outlet.p ~ 1.7e5,
-                        cell.fuel.power ~ 4.0e4 * pk.P], pump, flywheel, hx, cell, pk)
+                        cell.fuel.power ~ power * pk.P], pump, flywheel, hx, cell, pk)
 machine.transitions = [(:NORMAL => :SCRAM, pump.inlet.ṁ < 0.4, "low flow")]
 sys = mtkcompile(loop)
 channel = sys.cell.ch
@@ -76,7 +81,7 @@ plot(collapse(sol, wall => maximum, channel.T => last; versus=:time))
 ```
 
 A solution carries no limits and no labels, so each line is named by its variable and a quantity
-needs a reducer.
+needs a reducer. A [sweep of transients](@ref sweep-transients) has both, with nothing swept too.
 
 ## Show a profile at some of the times
 
@@ -153,6 +158,69 @@ Against time, the line ends where the run stopped:
 plot(collapse(stopped, wall => maximum; versus=:time))
 ```
 
+## [Sweep a transient](@id sweep-transients)
+
+With `times`, every case of a [`sweep`](@ref STREAM.Studies.sweep) solves its steady state and then
+the transient that starts from it. The steady solve takes `solver` as before, the change that
+starts the transient goes in `overrides`, and what is left for [`solve_transient`](@ref) goes in
+`transient`. A machine remembers its trip, so name it in `machines`, and the sweep resets it before
+each case:
+
+```@example transients
+pop!(machine.transitions) # the stop at 60 °C
+osv(sol) = threshold_analysis(sol, channel; osv=s -> q_OSV_saha_zuber(s) ./ s.q_flux)
+study = sweep(sys, [channel.inlet.ṁ => 0.6], power => (20:10:60) .* 1e3; times=0.0:0.05:3.0,
+              overrides=[sys.pump.dP_pump => 2.0e3],
+              callbacks=machine_callbacks(sys, machine), machines=[machine],
+              solver=DynamicSS(Rodas5P()),
+              transient=(; initializealg=BrownFullBasicInit(; abstol=1e-8)),
+              output=sol -> (; osv(sol)..., t_trip=machine.t_state),
+              limits=[wall => at_most(100.0), :osv => at_least(2.0)],
+              labels=[power => Label("Power per plate", "kW", 1e-3),
+                      wall => Label("Wall temperature", "°C"), :osv => Label("OSV ratio"),
+                      :t_trip => Label("Trip", "s")])
+```
+
+The study has the swept parameters and then `:time`, and every question takes it as it takes any
+parameter:
+
+```@example transients
+plot(collapse(study, wall; versus=:time))
+```
+
+`output` is given the whole transient. An array in it has time as its last axis, and a number such
+as `t_trip` is the same at every time, so `at` any time shows it against the power:
+
+```@example transients
+trips = table(collapse(study, :t_trip => identity; versus=power, at=:time => 0.0))
+[(; row.power, row.value) for row in trips]
+```
+
+The runs trip at different times, and the study has only the `times` every run was asked for. What
+a run saves at its own trip is not in it, so save often enough to see a peak there. At one of the
+`times` that an event falls on, the case is the state after the event. A run that stops early has
+no result at the times after it.
+
+With `uncertainties`, as in [Judge a study on its uncertainty](study_uncertainty.md), the outputs
+carry a band at every time. That needs a run without callbacks, since the time of a trip has no
+derivative to carry it.
+
+## Find the power a transient allows
+
+`over=:time`, with no reducer, takes each quantity at its worst for the limit it has: the highest
+wall temperature and the lowest OSV ratio. `required` then gives the power at which the worst
+moment of the transient meets each limit:
+
+```@example transients
+allowed = required(study, wall, :osv; solve_for=power, over=:time)
+```
+
+The limit met first is [`binding`](@ref STREAM.Studies.binding) of that:
+
+```@example transients
+limiting = binding(allowed)
+```
+
 ## Check it
 
 The rods wait 0.3 s after the signal while the flow goes on falling, so the wall is hottest after
@@ -162,6 +230,13 @@ the trip and not at it:
 line = table(collapse(sol, wall => maximum; versus=:time))
 t_peak = argmax(r -> r.value, line).time
 @assert t_peak > t_trip + 0.2
+```
+
+The transient therefore allows less power than the steady state it starts from:
+
+```@example transients
+at_start = required(study, wall; solve_for=power, at=:time => 0.0)
+@assert only(table(limiting)).value < only(table(at_start)).value - 1.0e4
 ```
 
 The [Studies reference](../reference/studies.md) lists every question a study answers and every

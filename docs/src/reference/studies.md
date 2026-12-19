@@ -3,8 +3,9 @@
 A study goes from a compiled model to a figure in three steps: [`sweep`](@ref STREAM.Studies.sweep)
 solves the model over the values you give, a question turns the solutions into an answer, and
 `plot(answer)` draws it. The tables below start from what you want to see. A sweep solves steady
-states only. One transient from [`solve_transient`](@ref) answers the same questions, with `:time`
-as its parameter.
+states, or with `times` a transient from each. A study of transients has `:time` as its last
+parameter, and one transient from [`solve_transient`](@ref) answers the same questions with `:time`
+as its only one.
 
 ## Set up the sweep
 
@@ -18,6 +19,8 @@ The call is `sweep(sys, op, p => values, r => values; ...)`. Each of these is a 
 | a case turned down although it solved | `check=sol -> bad(sol) ? "the reason" : nothing` | [Find out why a case has no result](../howto/study_holes.md) |
 | an uncertainty on every output | `uncertainties=[p => Uncertainty(systematic_relative=0.02)]` | [Judge a study on its uncertainty](../howto/study_uncertainty.md) |
 | one case, with its limits and labels | `sweep(sys, op; limits=..., labels=...)`, with nothing swept | [Show a temperature over the fuel](../howto/study_fields.md) |
+| a transient in every case | `times=0.0:0.1:10.0, overrides=[sys.pump.dP_pump => 0.0]` | [Ask a transient the questions of a study](../howto/study_transients.md) |
+| a trip in it | `callbacks=machine_callbacks(sys, machine), machines=[machine]` | [Ask a transient the questions of a study](../howto/study_transients.md) |
 | another solver, or a bound on its work | `solver=DynamicSS(Rodas5P())`, `maxiters=1000` | [Ask your own question of a study](../howto/study_questions.md) |
 
 Two sweeps of the same question, such as one that solves again the cases another got wrong, are
@@ -44,6 +47,7 @@ limit declared in it. A quantity with no limit takes a reducer, as in `q => maxi
 | the same of one solution, with no study | `field(sol, sys.cell.fuel)`, `profile(sol, channel.T)` | [Show a temperature over the fuel](../howto/study_fields.md) |
 | a quantity against time, for a transient | `collapse(sol, q => maximum; versus=:time)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
 | the highest value each cell reaches in a transient | `profile(sol, q; over=:time => maximum)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
+| the power a transient allows | `required(study, q; solve_for=p, over=:time)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
 | when a transient reaches a value | `required(sol, q => maximum; solve_for=:time, equals=95.0)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
 | the worst value over a parameter, in place of one line for each | `collapse(study, q; versus=p, over=r => maximum)` | [Ask your own question of a study](../howto/study_questions.md) |
 | a margin with its uncertainty, or its conservative edge | `uncertainties` in the sweep, then `bound=:conservative` | [Judge a study on its uncertainty](../howto/study_uncertainty.md) |
