@@ -497,12 +497,13 @@ questions asked of the result.
 
 [`sweep`](@ref) solves the grid, a steady state in each case or a transient from it, with the
 limits the design has to respect declared on it once by [`at_least`](@ref) and
-[`at_most`](@ref), and `merge` makes one study of two sweeps of the same question. [`profile`](@ref) gives a quantity cell by cell, [`field`](@ref) gives one over a
-solid, each in the cases of a study or in one solution, and [`collapse`](@ref) reduces each case
-to one number, such as the smallest margin. [`required`](@ref) turns the question around and
-gives the value of a parameter at which a limit is met, and [`binding`](@ref) the limit met
-first. A transient solution answers the same questions, as a study of its time. Each answer is a
-table, read with [`table`](@ref STREAM.UQ.table).
+[`at_most`](@ref), and `merge` makes one study of two sweeps of the same question.
+[`profile`](@ref) gives a quantity cell by cell, [`field`](@ref) gives one over a solid, each in
+the cases of a study or in one solution, and [`collapse`](@ref) reduces each case to one number,
+such as the smallest margin. [`required`](@ref) turns the question around and gives the value of
+a parameter at which a limit is met, and [`binding`](@ref) the limit met first. A transient
+solution answers the same questions, as a study of its time. Each answer is a table, read with
+[`table`](@ref STREAM.UQ.table).
 
 With a Makie backend such as CairoMakie.jl loaded, `plot(answer)` draws an answer, and
 [`limit!`](@ref), [`shade!`](@ref) and the other layers add to an axis of your own. Makie
