@@ -474,7 +474,7 @@ else
         saved = look()
         look!(; axis=(; xgridvisible=false, ygridvisible=false))
         ax = axis_of(Makie.plot(BY_POWER))
-        look!(; saved...)
+        FIGURES.LOOK[] = saved  # look! merges, so it would keep the grid entries
         @test !ax.xgridvisible[] && !ax.ygridvisible[]
     end
 
@@ -482,7 +482,7 @@ else
         saved = look()
         look!(; axis=(; xgridvisible=false))
         ax = axis_of(Makie.plot(BY_POWER; axis=(; xgridvisible=true)))
-        look!(; saved...)
+        FIGURES.LOOK[] = saved  # look! merges, so it would keep the grid entry
         @test ax.xgridvisible[]
     end
 
