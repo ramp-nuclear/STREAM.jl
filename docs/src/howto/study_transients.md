@@ -4,8 +4,8 @@ A transient solution is a study of its time. [`collapse`](@ref STREAM.Studies.co
 [`profile`](@ref STREAM.Studies.profile), [`field`](@ref STREAM.Studies.field) and
 [`required`](@ref STREAM.Studies.required) take it as they take a
 [`sweep`](@ref STREAM.Studies.sweep), with `:time` as the parameter. A sweep can also solve a
-transient in each of its cases, and [the last sections](@ref sweep-transients) do. The example is
-the plate of
+transient in each of its cases, as [the sections on sweeps](@ref sweep-transients) do. The example
+is the plate of
 [A parameter study](../tutorials/10_parameter_study.md) with fewer cells, in a loop with a
 flywheel. Its reactor trips when the flow falls below 0.4 kg/s, and the rods start to move 0.3 s
 after that signal:
@@ -139,35 +139,15 @@ hot = required(sol, wall => maximum; solve_for=:time, equals=95.0)
 It prints the first time the wall passes 95 °C, then every crossing: one as it heats and one as
 it cools. The table has them as `value` and `crossings`.
 
-## Read a run that stopped early
-
-A run can stop before its last time, when a state in `abort_states` is entered or when the
-solver fails. The end of the time span is then a case with no result, so an answer over the whole
-time has none either, and prints why. Here the run stops when the last cell of the wall has cooled
-to 60 °C:
-
-```@example transients
-push!(machine, (:SCRAM => :COLD, wall[n] < 60.0, "cooled down"))
-stopped = trip(0.0:0.05:5.0)
-profile(stopped, wall; over=:time => maximum)
-```
-
-Against time, the line ends where the run stopped:
-
-```@example transients
-plot(collapse(stopped, wall => maximum; versus=:time))
-```
-
 ## [Sweep a transient](@id sweep-transients)
 
 With `times`, every case of a [`sweep`](@ref STREAM.Studies.sweep) solves its steady state and then
 the transient that starts from it. The steady solve takes `solver` as before, the change that
-starts the transient goes in `overrides`, and what is left for [`solve_transient`](@ref) goes in
-`transient`. A machine remembers its trip, so name it in `machines`, and the sweep resets it before
-each case:
+starts the transient goes in `overrides`, and what is left for [`solve_transient`](@ref), such as
+its own `solver` and tolerances, goes in `transient`. A machine remembers its trip, so name it in
+`machines`, and the sweep resets it before each case:
 
 ```@example transients
-pop!(machine.transitions) # the stop at 60 °C
 osv(sol) = threshold_analysis(sol, channel; osv=s -> q_OSV_saha_zuber(s) ./ s.q_flux)
 study = sweep(sys, [channel.inlet.ṁ => 0.6], power => (20:10:60) .* 1e3; times=0.0:0.05:3.0,
               overrides=[sys.pump.dP_pump => 2.0e3],
@@ -199,6 +179,9 @@ trips = table(collapse(study, :t_trip => identity; versus=power, at=:time => 0.0
 [(; row.power, row.value) for row in trips]
 ```
 
+`machine.t_state` is the time of the trip only when there was one: it reads 0.0 for a run that
+never trips.
+
 The runs trip at different times, and the study has only the `times` every run was asked for. What
 a run saves at its own trip is not in it, so save often enough to see a peak there. At one of the
 `times` that an event falls on, the case is the state after the event. A run that stops early has
@@ -206,7 +189,8 @@ no result at the times after it.
 
 With `uncertainties`, as in [Judge a study on its uncertainty](study_uncertainty.md), the outputs
 carry a band at every time. That needs a run without callbacks, since the time of a trip has no
-derivative to carry it.
+derivative to carry it. Bands along time are for models without point kinetics for now. Unlike
+one without them, a run that fails midway has no result at any time.
 
 ## Find the power a transient allows
 
@@ -222,6 +206,25 @@ The limit met first is [`binding`](@ref STREAM.Studies.binding) of that:
 
 ```@example transients
 limiting = binding(allowed)
+```
+
+## Read a run that stopped early
+
+A run can stop before its last time, when a state in `abort_states` is entered or when the
+solver fails. The end of the time span is then a case with no result, so an answer over the whole
+time has none either, and prints why. Here the run stops when the last cell of the wall has cooled
+to 60 °C:
+
+```@example transients
+push!(machine, (:SCRAM => :COLD, wall[n] < 60.0, "cooled down"))
+stopped = trip(0.0:0.05:5.0)
+profile(stopped, wall; over=:time => maximum)
+```
+
+Against time, the line ends where the run stopped:
+
+```@example transients
+plot(collapse(stopped, wall => maximum; versus=:time))
 ```
 
 ## Check it

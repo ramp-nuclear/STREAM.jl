@@ -231,8 +231,8 @@ With `times`, the study has one more parameter, `:time`, after those swept. Each
 solved to steady state at `first(times)`, and a transient runs from it with every parameter held
 there, except those `overrides` changes. A case is one run at one of the `times`, after any event
 at that time; what a run saves between the `times` is in no case. A run that stops early has no
-result past its last state. One that `check` turns down, that saved nothing past its start,
-has none at any time.
+result past its last state. One that `check` turns down, that saved nothing past its start, or
+that fails anywhere while it carries `uncertainties`, has none at any time.
 
 ```julia
 study = sweep(ssys, Pair[], ssys.fuel.power => 1e4:1e4:8e4, ssys.pump.ṁ0 => [0.2, 0.3];
@@ -262,7 +262,7 @@ trips = sweep(ssys, Pair[], ssys.fuel.power => 1e4:1e4:8e4; times=0.0:0.1:10.0,
   given the whole transient, and turns down every time of it
 - `uncertainties`: `input => Uncertainty(...)` pairs, as for [`uq`](@ref STREAM.UQ.uq). With
   them every output carries a band, at the cost of one derivative per case, or per run. A
-  transient takes them only without `callbacks`: a trip time carries no derivative
+  transient takes them only without `callbacks`, since no derivative follows a trip
 - `limits`: `quantity => at_least(value)` or `quantity => at_most(value)` pairs, one for a
   quantity
 - `labels`: `name => Label(text, unit, scale)` pairs, for parameters and quantities. Time is
@@ -419,8 +419,8 @@ function _check_start(run, uncertainties; t=nothing, _...)
     iszero(start) || throw(ArgumentError(
         "uncertainties are taken at t = 0, so they do not go with t = $start"))
     isnothing(run) || isnothing(run.callbacks) && isempty(run.machines) || throw(ArgumentError(
-        "uncertainties are carried by derivatives, which a trip time has none of, so they do " *
-        "not go with callbacks or machines"))
+        "uncertainties are carried by derivatives, which cannot follow a trip, so they do not " *
+        "go with callbacks or machines: sample a TransientUQ with monte_carlo instead"))
 end
 
 _threw(h::Hole) = !isnothing(h.error)

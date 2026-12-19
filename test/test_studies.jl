@@ -296,7 +296,7 @@ end
      () -> head_losses([2.0e4]; machines=())),
     ("two limits on one quantity", "a quantity takes one limit",
      () -> sweep(LOOP, Pair[]; output=rise, limits=[:rise => at_least(2.0), :rise => at_most(5.0)])),
-    ("an uncertainty of a run with a trip", "do not go with callbacks or machines",
+    ("an uncertainty of a run with a trip", "sample a TransientUQ with monte_carlo",
      () -> head_losses([2.0e4]; uncertainties=[HEAD => Uncertainty(; systematic_relative=0.1)])),
     ("an output of a transient with no axis of time", "along its last axis",
      () -> head_losses([2.0e4]; output=sol -> (; face=sol[FACE, 1]))),
