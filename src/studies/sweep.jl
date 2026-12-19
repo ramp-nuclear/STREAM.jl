@@ -619,8 +619,7 @@ function _over_text((; study, axis, reducer)::Reduction)
     name = _reducer_text(reducer)
     label, levels = _label(study, axis), study.levels[_dimension(study, axis)]
     text = (isempty(name) ? "reduced " : name) * "over $(label.text) from " *
-           "$(_as_given(first(levels) * label.scale)) to " *
-           _in_unit(label, last(levels); given=true)
+           _range_text(label, first(levels), last(levels))
     return join(filter(!isempty, [_over_text(study), text]), ", ")
 end
 
@@ -692,11 +691,21 @@ _band(v, systematic, random) =
     (; nominal=v, lower=v .- systematic .- random, upper=v .+ systematic .+ random,
      inner_lower=v .- systematic, inner_upper=v .+ systematic)
 
+"""
+    _values_text(values) -> String
+
+The values of a parameter, or the ends of them and how many there are past eight.
+"""
+function _values_text(values)
+    length(values) > 8 || return join(_number.(values), ", ")
+    return "$(_number(first(values))) to $(_number(last(values))), $(length(values)) values"
+end
+
 function Base.show(io::IO, ::MIME"text/plain", s::Sweep)
     n = length(s.solutions)
     print(io, "Sweep of $n case$(n == 1 ? "" : "s"), $(length(holes(s))) with no result")
     for (p, values) in zip(s.parameters, s.levels)
-        print(io, "\n  ", _fullname(p), ": ", join(_number.(values), ", "))
+        print(io, "\n  ", _fullname(p), ": ", _values_text(values))
     end
     solved = findfirst(!isnothing, s.outputs)
     isnothing(solved) || print(io, "\n  outputs: ", join(keys(s.outputs[solved]), ", "),
@@ -709,14 +718,44 @@ end
 """
     _show_holes(io, study)
 
-Print the reason of each case with no result, up to eight, on a line of its own.
+Print the reason of the cases with no result, one line for those side by side along the last
+parameter that share it, up to eight lines.
 """
 function _show_holes(io, s)
-    missed = holes(s)
-    for h in first(missed, 8)
-        at = [p => h[_column(p)] for p in s.parameters]
-        place = isempty(at) ? "" : " at " * _describe(s, at)
-        print(io, "\n  no result$place: ", h.reason)
+    runs = _hole_runs(s)
+    for cases in first(runs, 8)
+        at = map(eachindex(s.parameters)) do d
+            label, ends = _label(s, s.parameters[d]), (first(cases)[d], last(cases)[d])
+            "$(label.text) = $(_range_text(label, s.levels[d][collect(ends)]...))"
+        end
+        place = isempty(at) ? "" : " at " * join(at, ", ")
+        print(io, "\n  no result$place: ", s.solutions[first(cases)].reason)
     end
-    length(missed) > 8 && print(io, "\n  and at $(length(missed) - 8) more")
+    length(runs) > 8 && print(io, "\n  and at $(sum(length, runs[9:end])) more")
+end
+
+"""
+    _hole_runs(study) -> Vector
+
+The indices of the cases with no result, in lists of those side by side along the last parameter
+that have one reason.
+"""
+function _hole_runs(s::Sweep)
+    runs = Vector{CartesianIndex}[]
+    beside = CartesianIndex(ntuple(d -> Int(d == ndims(s.solutions)), ndims(s.solutions)))
+    joins(I, J) = J - I == beside && s.solutions[I].reason == s.solutions[J].reason
+    for I in sort(last(_cases(s)); by=Tuple)
+        !isempty(runs) && joins(last(last(runs)), I) ? push!(last(runs), I) : push!(runs, [I])
+    end
+    return runs
+end
+
+"""
+    _range_text(label, low, high) -> String
+
+Two values in the unit of their label, such as `0 to 5 s`, or one when they are equal.
+"""
+function _range_text(l::Label, low, high)
+    to = _in_unit(l, high; given=true)
+    return low == high ? to : "$(_as_given(low * l.scale)) to $to"
 end
