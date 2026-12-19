@@ -130,6 +130,20 @@ end
     @test sol(0.5; idxs=ssys.pk.P_neutron) ≈ 1.0
 end
 
+@testset "a solution keeps the states of its own run after its machine $what" for (what, act!) in (
+    ("is reset", reset!),
+    ("is in another run", machine -> trip!(reset!(machine), 0.5)),
+)
+    machine = StateMachine((:NORMAL => :SCRAM, (m, sys, t) -> t - 1.25, "1.25 s"))
+    rods = ReactivityController((s, _, _) -> s === :SCRAM ? -0.01 : 0.0; machine)
+    @named pk = PointKinetics(rods)
+    ssys = mtkcompile(pk)
+    sol = solve_transient(ssys, 0.0:0.5:2.0; callbacks=machine_callbacks(ssys, machine))
+    act!(machine)
+    @test sol(1.0; idxs=ssys.reactivity) == 0.0
+    @test sol[ssys.reactivity][end] == -0.01
+end
+
 @testset "machine_callbacks in a solve" begin
     # Every case that needs a solve runs on one loop, from one solved steady state. The pump
     # head is removed, so the flow falls through any setpoint below where it starts while

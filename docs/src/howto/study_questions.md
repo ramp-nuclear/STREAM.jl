@@ -134,6 +134,31 @@ superheat(sol) = sol[wall] .- sol[channel.T]
 plot(collapse(study, superheat => maximum => Label("Wall above coolant", "K"); versus=gap))
 ```
 
+## Take the worst over a parameter
+
+`over` reduces a parameter away, in place of a line for each of its values. Suppose the gap as
+built may be any of those swept. The hottest the wall then gets at each power is the highest value
+over the gaps:
+
+```@example questions
+plot(collapse(study, wall; versus=power, over=gap => maximum))
+```
+
+`over=gap` alone takes the reducer from the limit, here the same one. Use it for several
+quantities, when one is safe below its limit and another above.
+
+`over` is applied first, to each cell; the quantity's own reducer, here the one its limit gives,
+then acts on the result. The power at which the wall stays within its limit whatever the gap is
+the one the worst gap allows:
+
+```@example questions
+any_gap = required(study, wall; solve_for=power, over=gap => maximum)
+@assert only(table(any_gap)).value ≈
+        minimum(r.value for r in table(required(study, wall; solve_for=power, versus=gap))
+                if r.safe === :below)
+any_gap
+```
+
 ## Ask for a value that is not a limit
 
 [`required`](@ref STREAM.Studies.required) looks for the declared limit unless `equals` names

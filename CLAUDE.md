@@ -174,7 +174,8 @@ src/
                             # measurements stub
     sampling.jl             # monte_carlo
   studies/
-    sweep.jl                # sweep, its limits, labels and holes
+    sweep.jl                # sweep, its limits, labels and holes; a transient as a study of
+                            # its time; a study taken over a parameter
     answers.jl              # profile, collapse, field and the tables they return
     required.jl             # required, binding, crossings
     drawing.jl              # the names the Makie extension gives methods to, documented

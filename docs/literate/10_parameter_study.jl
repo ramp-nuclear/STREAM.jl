@@ -170,6 +170,8 @@ T_hot = maximum(sol[channel.T_wall_left])
 # - [Ask your own question of a study](../howto/study_questions.md) sweeps a dimension, and asks
 #   for the outlet, the hottest cell or a temperature that is not a limit, and solves again
 #   the cases a poor start got wrong.
+# - [Ask a transient the questions of a study](../howto/study_transients.md) solves a transient
+#   in each case, such as a loss of flow at every power, and finds the power it allows.
 # - [Change how a study's figure looks](../howto/study_figures.md) restyles a figure or leaves
 #   parts of it out, and draws into axes of your own.
 # - [Judge a study on its uncertainty](../howto/study_uncertainty.md) puts a band on every
