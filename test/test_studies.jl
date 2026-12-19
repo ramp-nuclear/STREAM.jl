@@ -742,6 +742,32 @@ end
     @test all(o -> length(o.wall.sys) == 4, BANDED_RUN.outputs)
 end
 
+"""
+    flow_loss(powers; kwargs...) -> Sweep
+
+The plate at each of `powers` when its flow halves at the start. `kwargs` go to `sweep`.
+"""
+flow_loss(powers; kwargs...) =
+    sweep(LOOP, Pair[], POWER => powers; times=0.0:1.0:3.0, overrides=[FLOW => 0.15],
+          output=rise, kwargs...)
+
+const POWER_BAND = [POWER => Uncertainty(; systematic_relative=0.1)]
+
+@testset "the band of a transient that moves is the one solving it again gives" begin
+    band = stack(o.wall.sys for o in flow_loss([2.0e4]; uncertainties=POWER_BAND).outputs)
+    again = flow_loss([1.98e4, 2.02e4]; transient=(; reltol=1e-9, abstol=1e-9))
+    low, high = (stack(o.wall for o in again.outputs[k, :]) for k in 1:2)
+    # 10% of the power is five times the 400 W between the two.
+    @test band[:, 1, :] ≈ 5 .* (high .- low) rtol = 1e-4
+end
+
+@testset "the band of a transient is taken around the run its transient settings give" begin
+    study = flow_loss([2.0e4]; uncertainties=POWER_BAND,
+                      transient=(; solver=FBDF(), reltol=1e-2, abstol=1e-2))
+    @test [o.wall.nominal for o in study.outputs] ≈ [case[WALL] for case in study.solutions] rtol =
+        1e-8
+end
+
 # required, on the plate.
 
 @testset "required finds the value at which the limit is met" begin

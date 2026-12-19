@@ -277,7 +277,8 @@ trips = sweep(ssys, Pair[], ssys.fuel.power => 1e4:1e4:8e4; times=0.0:0.1:10.0,
   of the model
 - `machines`: every `StateMachine` the model or the callbacks read, reset before each case. One
   left out stays tripped in the cases after the first that trips it
-- `transient`: the other keywords of `solve_transient`, such as `(; solver=FBDF(), reltol=1e-8)`
+- `transient`: the other keywords of `solve_transient`, such as `(; solver=FBDF(), reltol=1e-8)`.
+  The band of a run takes its `solver`, `abstol`, `reltol` and `initializealg`, and no other
 
 # Returns
 A [`Sweep`](@ref), to ask with [`profile`](@ref), [`field`](@ref), [`collapse`](@ref) and
@@ -477,7 +478,7 @@ _at_time((solutions, outputs), k) = solutions[k], outputs[k]
 _last_given(pairs) =
     collect(Pair{Any,Any}, Dict{Any,Any}(Symbolics.unwrap(k) => v for (k, v) in pairs))
 
-_among(kwargs, names...) = filter(k -> first(k) in names, pairs(values(kwargs)))
+_among(kwargs, names...) = filter(k -> first(k) in names, pairs(kwargs))
 
 """
     _along_time(output, sol) -> NamedTuple
