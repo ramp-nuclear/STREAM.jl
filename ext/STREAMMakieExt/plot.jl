@@ -247,14 +247,36 @@ _shape((width, height), figure) =
     _axis(answer, title, k) -> NamedTuple
 
 The attributes of the axis of panel `k`. A figure of lines has a grid and a map or a field
-has none, unless the look's `axis` entry says otherwise.
+has none, and an axis that counts cells has [`_cell_ticks`](@ref), unless the look's `axis`
+entry says otherwise.
 """
 function _axis(a, title, k)
     x, y = _axes(a)
-    grid(key) = get(look().axis, key, _islines(a))
+    own(key, default) = get(look().axis, key, default)
     return (; title, xlabel=_axis_text(x), ylabel=k == 1 ? _axis_text(y) : "",
-            yticklabelsvisible=k == 1, xgridvisible=grid(:xgridvisible),
-            ygridvisible=grid(:ygridvisible))
+            yticklabelsvisible=k == 1, xgridvisible=own(:xgridvisible, _islines(a)),
+            ygridvisible=own(:ygridvisible, _islines(a)),
+            xticks=own(:xticks, _counts_cells(a) ? _cell_ticks : Makie.automatic))
+end
+
+"""
+    _counts_cells(answer) -> Bool
+
+Whether the x axis is the number of the cell, as on a `Profile` asked for without `along`. The
+axes of a `Field` are lengths.
+"""
+_counts_cells(_) = false
+_counts_cells(a::Profile) = all(r -> r.along == r.cell, a.rows)
+
+"""
+    _cell_ticks(low, high) -> StepRange
+
+The ticks of an axis that counts cells and shows `low` to `high`: every cell, or every 2nd, 5th,
+10th, 20th and so on, whichever is the first to give at most eight.
+"""
+function _cell_ticks(low, high)
+    step = first(m * 10^k for k in 0:9 for m in (1, 2, 5) if high - low <= 7 * m * 10^k)
+    return (max(1, ceil(Int, low / step)) * step):step:floor(Int, high)
 end
 
 """
@@ -280,8 +302,8 @@ _axes(a::Collapsed) =
     (_label(a.study, first(a.versus)),
      _ismap(a) ? _label(a.study, last(a.versus)) : _value_label(a))
 function _axes(a::Profile)
-    numbered = all(r -> r.along == r.cell, a.rows)
-    x = numbered ? Label("Cell") : _lookup(a.study.labels, :along, Label("Position"))
+    x = _counts_cells(a) ? Label("Cell") :
+        _lookup(a.study.labels, :along, Label("Position"))
     return x, _value_label(a)
 end
 

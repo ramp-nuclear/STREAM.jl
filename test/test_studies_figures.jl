@@ -344,6 +344,27 @@ else
         @test axis_of(Makie.plot(BY_POWER)).ylabel[] == "max Coolant rise [K]"
     end
 
+    # A wall temperature in `n` cells, at two powers.
+    function cells_of(n; kwargs...)
+        study = given_sweep(p -> (; wall=p .* (1:n)), :power => [1.0, 2.0])
+        return profile(study, :wall; kwargs...)
+    end
+    xticks(fig) = axis_of(laid_out(fig)).xaxis.tickvalues[]
+
+    @testset "an axis that counts cells has only whole-number ticks" for (n, ticks) in (
+        (2, 1:2), (4, 1:4), (12, 2:2:12), (30, 5:5:30), (120, 20:20:120))
+        @test xticks(Makie.plot(cells_of(n))) == ticks
+    end
+
+    @testset "an axis of positions has the ticks Makie chooses" begin
+        fig = Makie.plot(cells_of(12; along=range(0.05, 0.55; length=12)))
+        @test axis_of(fig).xticks[] === Makie.automatic
+    end
+
+    @testset "ticks given to plot win over those that count cells" begin
+        @test xticks(Makie.plot(cells_of(12); axis=(; xticks=[1.5, 6.5]))) == [1.5, 6.5]
+    end
+
     @testset "the legend's entries grow with the figure's text" begin
         twice = legend_of(Makie.plot(BY_POWER; figure=(; fontsize=2 * FIGURES.BASE_FONTSIZE)))
         @test collect(twice.patchsize[]) ≈ collect(2 .* look().legend.patchsize)
