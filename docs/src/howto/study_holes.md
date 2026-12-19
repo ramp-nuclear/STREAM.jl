@@ -144,5 +144,13 @@ between the cases on either side of it, on the dotted part of the line above, so
 `across_hole` is true. At 0.2 kg/s the cases at 70 and 80 kW boiled: they lie past `to`, so
 they are not in `gaps`.
 
+A figure draws such a value like any other. `across_hole=true` marks it with an open circle:
+
+```@example holes
+plot(allowed; across_hole=true)
+```
+
+On `plot(left_out)` it marks the place where the line meets the limit.
+
 The [Studies reference](../reference/studies.md) lists every question a study answers and every
 part of a figure.

@@ -94,9 +94,9 @@ plot(osv; col=flow)
 ## Leave a part out, or restyle it
 
 Each thing drawn is a layer with a keyword: `lines`, `bridge`, `band`, `limit`, `shade`, `crossing`,
-`unmet`, `holes`, `contour`, `cells`, `colorbar` and `legend`. A layer takes `false` to leave
-it out, `true` to draw it, or what to change about it. Without the limit and the places the
-lines meet it:
+`unmet`, `across_hole`, `holes`, `contour`, `cells`, `colorbar` and `legend`. A layer takes
+`false` to leave it out, `true` to draw it, or what to change about it. Without the limit and
+the places the lines meet it:
 
 ```@example figures
 plot(osv; limit=false, crossing=false)
@@ -105,7 +105,9 @@ plot(osv; limit=false, crossing=false)
 `crossing` marks each of those places with a dot and a line down to the axis. A `collapse`
 has it without asking, and a `profile` when asked. `shade`, the unsafe side, is drawn only
 when asked for, and `crossing=(; label=true)` writes the value at each place, read off a
-straight line between the cases on either side:
+straight line between the cases on either side. `across_hole`, drawn only when asked for too,
+marks the values read across a case with no result, as [Find out why a case has no
+result](study_holes.md) shows:
 
 ```@example figures
 plot(osv; shade=true, crossing=(; label=true))

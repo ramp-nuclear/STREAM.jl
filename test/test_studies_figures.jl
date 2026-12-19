@@ -58,6 +58,8 @@ else
     new_axis(; kwargs...) = Makie.Axis(Makie.Figure()[1, 1]; kwargs...)
     draw(answer; kwargs...) = Makie.plot!(new_axis(), answer; kwargs...)
     axis_of(fig) = first(filter(b -> b isa Makie.Axis, fig.content))
+    legend_of(fig) = only(filter(b -> b isa Makie.Legend, fig.content))
+    texts_of(fig) = [e.label[] for (_, es) in legend_of(fig).entrygroups[] for e in es]
     legend_texts(drawn) = reduce(vcat, (b.texts for b in legend_blocks(drawn)); init=String[])
     plots_of(T, ax) = filter(p -> p isa T, ax.scene.plots)
     count_of(T, ax) = length(plots_of(T, ax))
@@ -359,7 +361,6 @@ else
         @test all(ax -> shape(ax) ≈ /(look().size.panel...), panels)
     end
 
-    legend_of(fig) = only(filter(b -> b isa Makie.Legend, fig.content))
     # The rows and the columns of the figure's grid the legend takes.
     function place(fig)
         (; rows, cols) = legend_of(fig).layoutobservables.gridcontent[].span
@@ -389,6 +390,27 @@ else
 
     @testset "the axis of one quantity is labelled with its name and unit" begin
         @test axis_of(Makie.plot(BY_POWER)).ylabel[] == "max Coolant rise [K]"
+    end
+
+    # A wall temperature in `n` cells, at two powers.
+    function cells_of(n; kwargs...)
+        study = given_sweep(p -> (; wall=p .* (1:n)), :power => [1.0, 2.0])
+        return profile(study, :wall; kwargs...)
+    end
+    xticks(fig) = axis_of(laid_out(fig)).xaxis.tickvalues[]
+
+    @testset "an axis that counts cells has only whole-number ticks" for (n, ticks) in (
+        (2, 1:2), (4, 1:4), (12, 2:2:12), (30, 5:5:30), (120, 20:20:120))
+        @test xticks(Makie.plot(cells_of(n))) == ticks
+    end
+
+    @testset "an axis of positions has the ticks Makie chooses" begin
+        fig = Makie.plot(cells_of(12; along=range(0.05, 0.55; length=12)))
+        @test axis_of(fig).xticks[] === Makie.automatic
+    end
+
+    @testset "ticks given to plot win over those that count cells" begin
+        @test xticks(Makie.plot(cells_of(12); axis=(; xticks=[1.5, 6.5]))) == [1.5, 6.5]
     end
 
     @testset "the legend's entries grow with the figure's text" begin
@@ -499,7 +521,7 @@ else
         saved = look()
         look!(; axis=(; xgridvisible=false, ygridvisible=false))
         ax = axis_of(Makie.plot(BY_POWER))
-        look!(; saved...)
+        FIGURES.LOOK[] = saved  # look! merges, so it would keep the grid entries
         @test !ax.xgridvisible[] && !ax.ygridvisible[]
     end
 
@@ -507,7 +529,7 @@ else
         saved = look()
         look!(; axis=(; xgridvisible=false))
         ax = axis_of(Makie.plot(BY_POWER; axis=(; xgridvisible=true)))
-        look!(; saved...)
+        FIGURES.LOOK[] = saved  # look! merges, so it would keep the grid entry
         @test ax.xgridvisible[]
     end
 
@@ -622,31 +644,43 @@ else
     end
 
     """
-        crossing_dot(study) -> Makie.Scatter
+        circles(answer) -> (; places, texts)
 
-    The dot `crossings!` draws where the rise of `study` at 0.2 kg/s meets its limit.
+    Where `across_hole!` puts its circles on the figure of `answer`, and its legend entries.
     """
-    function crossing_dot(study)
+    function circles(answer)
         ax = new_axis()
-        drawn = Makie.plot!(ax, collapse(study, :rise; versus=:power, at=:flow => 0.2))
-        return only(filter(p -> p isa Makie.Scatter, added!(crossings!, ax, drawn)))
+        drawn = Makie.plot!(ax, answer)
+        marks = added!(across_hole!, ax, drawn)
+        return (; places=[only(m[1][]) for m in marks], texts=legend_texts(drawn))
     end
-    filled(dot) = Makie.to_color(dot.color[]) != Makie.to_color(:white)
+    slow(study) = collapse(study, :rise; versus=:power, at=:flow => 0.2)
+    allowed_across = required(ACROSS, :rise; solve_for=:power, versus=:flow)
 
-    @testset "a crossing read across a case with no result is marked open" begin
-        @test !filled(crossing_dot(ACROSS))
+    @testset "across_hole marks $what read across a case with no result" for
+        (what, answer, place) in (("a crossing", slow(ACROSS), (18, 20)),
+                                  ("a required value", allowed_across, (0.2, 18)))
+        @test only(circles(answer).places) ≈ Makie.Point2d(place)
+        @test last(circles(answer).texts) == "read across a case\nwith no result"
     end
 
-    @testset "a crossing between two solved cases is marked filled" begin
-        @test filled(crossing_dot(HOLED))
+    @testset "across_hole does not mark a crossing between two solved cases" begin
+        @test isempty(circles(slow(HOLED)).places)
     end
 
-    @testset "a required value read across a case with no result is marked where it is" begin
-        ax = new_axis()
-        drawn = Makie.plot!(ax, required(ACROSS, :rise; solve_for=:power, versus=:flow))
-        mark = only(added!(unmet!, ax, drawn))
-        @test only(mark[1][]) ≈ Makie.Point2f(0.2, 18)
-        @test only(legend_texts(drawn)) == "read across a case\nwith no result"
+    for (what, answer) in (("crossing", slow(ACROSS)),
+                           ("required value", required(ACROSS, :rise, :wall; solve_for=:power,
+                                                       versus=:flow)))
+        @testset "a $what read across a case with no result has a filled dot" begin
+            dots = plots_of(Makie.Scatter, axis_of(Makie.plot(answer)))
+            @test !any(p -> Makie.to_color(p.color[]) == Makie.to_color(:white), dots)
+        end
+
+        @testset "the legend says a $what is read across only with across_hole" begin
+            says(fig) = any(contains("read across"), texts_of(fig))
+            @test !says(Makie.plot(answer))
+            @test says(Makie.plot(answer; across_hole=true))
+        end
     end
 
     # Cases with no result.

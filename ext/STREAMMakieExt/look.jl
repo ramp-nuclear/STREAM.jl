@@ -33,6 +33,7 @@ const LOOK = Ref{NamedTuple}((;
     crossing=(; linestyle=:dash, linewidth=1.6, markersize=9, strokewidth=1.0, label=false,
               fontsize=nothing),
     unmet=(; markersize=12, strokewidth=1.6),
+    across_hole=(; markersize=12, strokewidth=1.6),
     holes=(; color=("#7f8c8d", 0.22), marker=nothing, markersize=10),
     contour=(; levels=12),
     cells=(; strokewidth=0),

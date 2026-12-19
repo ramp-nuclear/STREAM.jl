@@ -526,35 +526,31 @@ function Studies.crossings!(ax, d::DrawnLines{<:Union{Profile,Collapsed}}; given
     (; linestyle, linewidth, markersize, strokewidth) = layer
     fontsize = _fontsize(ax, layer)
     (; bottom) = _edges(ax)
-    for (; quantity, color, x, y) in d.lines
-        limit = _drawn_limit(d.answer, quantity)
-        isnothing(limit) && continue
-        target = limit.value * d.y.scale
-        solved = isfinite.(y)
-        for met in crossings(x[solved], y[solved], target)
-            lines!(ax, lift(b -> [Point2f(met, b), Point2f(met, target)], bottom); color,
-                   linestyle, linewidth, FOLLOWS...)
-            across = _across_hole(x, solved, met)
-            scatter!(ax, met, target; color=across ? :white : color, markersize,
-                     strokecolor=across ? color : :white, strokewidth)
-            layer.label || continue
-            # On the side with more room, so that the number stays inside the axis.
-            side, gap = 2met > sum(extrema(x)) ? (:right, -TEXT_GAP) : (:left, TEXT_GAP)
-            text!(ax, lift(b -> Point2f(met, b), bottom); text=_number(met), color, fontsize,
-                  align=(side, :bottom), offset=d.scale .* (gap, TEXT_GAP), FOLLOWS...)
-        end
+    for l in d.lines, place in _crossed(d, l)
+        met, target = place
+        lines!(ax, lift(b -> [Point2d(met, b), place], bottom); l.color, linestyle, linewidth,
+               FOLLOWS...)
+        scatter!(ax, place; l.color, markersize, strokecolor=:white, strokewidth)
+        layer.label || continue
+        # On the side with more room, so that the number stays inside the axis.
+        side, gap = 2met > sum(extrema(l.x)) ? (:right, -TEXT_GAP) : (:left, TEXT_GAP)
+        text!(ax, lift(b -> Point2f(met, b), bottom); text=_number(met), l.color, fontsize,
+              align=(side, :bottom), offset=d.scale .* (gap, TEXT_GAP), FOLLOWS...)
     end
 end
 
 """
-    _across_hole(x, solved, met) -> Bool
+    _crossed(drawn, line) -> Vector{Point2d}
 
-Whether a curve with points at `x`, of which those marked `solved` have a result, meets its
-limit at `met` only across a case with no result: `crossings!` marks such a place open.
+The places where a line of a `Profile` or a `Collapsed` meets the limit of its quantity, in the
+units of the axes.
 """
-function _across_hole(x, solved, met)
-    k = searchsortedlast(x, met)
-    return !solved[k] || x[k] < met && !solved[k + 1]
+function _crossed(d, (; quantity, x, y))
+    limit = _drawn_limit(d.answer, quantity)
+    isnothing(limit) && return Point2d[]
+    target = limit.value * d.y.scale
+    solved = isfinite.(y)
+    return Point2d.(crossings(x[solved], y[solved], target), target)
 end
 
 # A required answer's points are already where the limits are met, and a map shows its limit as
@@ -573,8 +569,7 @@ const UNMET = (; below=(:dtriangle, "limit met below\nthe solved range"),
                unknown=(:circle, "target not met"))
 
 # An open marker for each row with no plain crossing: at the end of the solved range for a
-# limit not met there, at every crossing of one met more than once, and on a value read across
-# a case with no result.
+# limit not met there, and at every crossing of one met more than once.
 function Studies.unmet!(ax, d::DrawnLines{<:Required}; given...)
     layer = _layer(:unmet, values(given), _scale(ax))
     unmet = [(l, r) for l in d.lines for r in l.rows if isnan(r.value) && r.safe !== :unsolved]
@@ -588,11 +583,48 @@ function Studies.unmet!(ax, d::DrawnLines{<:Required}; given...)
     for l in d.lines, r in l.rows
         r.safe === :mixed && _mark!(ax, d, layer, l, r, r.crossings, :diamond,
                                     "limit met\nmore than once")
-        r.across_hole && r.safe !== :mixed &&
-            _mark!(ax, d, layer, l, r, [r.value], :circle, "read across a case\nwith no result")
     end
 end
 Studies.unmet!(ax, ::Drawn; given...) = (_layer(:unmet, values(given), _scale(ax)); nothing)
+
+# An open circle on each value read across a case with no result.
+function Studies.across_hole!(ax, d::DrawnLines; given...)
+    (; markersize, strokewidth) = _layer(:across_hole, values(given), _scale(ax))
+    style = (; marker=:circle, color=:white, markersize, strokewidth)
+    for l in d.lines, (place, strokecolor) in _read_across(d, l)
+        scatter!(ax, place; strokecolor, style...)
+        _note!(d, MarkerElement(; strokecolor=look().ink, style...),
+               "read across a case\nwith no result")
+    end
+end
+Studies.across_hole!(ax, ::Drawn; given...) =
+    (_layer(:across_hole, values(given), _scale(ax)); nothing)
+
+"""
+    _read_across(drawn, line) -> Vector{<:Tuple}
+
+The place, in the units of the axes, and the color of each value of a line that was read across a
+case with no result: a point of a `Required` whose row says `across_hole`, or a place where
+another line meets its limit.
+"""
+_read_across(d::DrawnLines{<:Required}, l) =
+    [(Point2d(r[_x_column(d.answer)] * d.x.scale, r.value * d.y.scale), _row_color(d, l, r))
+     for r in l.rows if r.across_hole && r.safe !== :mixed]
+function _read_across(d, l)
+    function isacross((met, _))
+        k = searchsortedlast(l.x, met)
+        return !isfinite(l.y[k]) || l.x[k] < met && !isfinite(l.y[k + 1])
+    end
+    return [(place, l.color) for place in _crossed(d, l) if isacross(place)]
+end
+
+"""
+    _row_color(drawn, line, row) -> color
+
+The color of a mark on a row of a `Required`: that of its line or, on a `binding` answer, of
+what binds.
+"""
+_row_color(d, l, r) = _isbinding(d.answer) ? _binder_color(d.answer, r) : l.color
 
 """
 How much larger each ring of `unmet!` drawn around another mark at the same place is than the
@@ -604,15 +636,15 @@ const RING_GROWTH = 2 / 3
     _mark!(ax, drawn, layer, line, row, y, marker, text; larger=0)
 
 One mark of `unmet!`: an open `marker` at each of the values `y` of `solve_for`, at the row's
-value of `versus`, in the color of its line or, on a `binding` answer, of what binds. `larger`
-grows it by `larger` times [`RING_GROWTH`](@ref), so that it rings the marks drawn after it at
-the same place. `text` goes to the legend.
+value of `versus`, in its [`_row_color`](@ref). `larger` grows it by `larger` times
+[`RING_GROWTH`](@ref), so that it rings the marks drawn after it at the same place. `text` goes
+to the legend.
 """
 function _mark!(ax, d, layer, l, r, y, marker, text; larger=0)
     (; markersize, strokewidth) = layer
     style = (; marker, color=:white, strokewidth,
              markersize=markersize * (1 + RING_GROWTH * larger))
-    strokecolor = _isbinding(d.answer) ? _binder_color(d.answer, r) : l.color
+    strokecolor = _row_color(d, l, r)
     x = r[_x_column(d.answer)] * d.x.scale
     scatter!(ax, fill(x, length(y)), y .* d.y.scale; strokecolor, style...)
     _note!(d, MarkerElement(; strokecolor=look().ink, style..., markersize), text)
