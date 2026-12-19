@@ -14,7 +14,7 @@ The call is `sweep(sys, op, p => values, r => values; ...)`. Each of these is a 
 | You want | Write | Shown in |
 |:---|:---|:---|
 | a margin, or anything else computed from a solution | `output=sol -> (; T_max=maximum(sol[q]))` | [A parameter study](../tutorials/10_parameter_study.md) |
-| a limit, for the figures and the questions to use | `limits=[q => at_most(125.0)]` | [A parameter study](../tutorials/10_parameter_study.md) |
+| a limit, one for a quantity, for the figures and the questions to use | `limits=[q => at_most(125.0)]` | [A parameter study](../tutorials/10_parameter_study.md) |
 | a name and a unit on the axes | `labels=[q => Label("Wall temperature", "°C")]` | [A parameter study](../tutorials/10_parameter_study.md) |
 | a case turned down although it solved | `check=sol -> bad(sol) ? "the reason" : nothing` | [Find out why a case has no result](../howto/study_holes.md) |
 | an uncertainty on every output | `uncertainties=[p => Uncertainty(systematic_relative=0.02)]` | [Judge a study on its uncertainty](../howto/study_uncertainty.md) |

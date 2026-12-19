@@ -263,7 +263,8 @@ trips = sweep(ssys, Pair[], ssys.fuel.power => 1e4:1e4:8e4; times=0.0:0.1:10.0,
 - `uncertainties`: `input => Uncertainty(...)` pairs, as for [`uq`](@ref STREAM.UQ.uq). With
   them every output carries a band, at the cost of one derivative per case, or per run. A
   transient takes them only without `callbacks`: a trip time carries no derivative
-- `limits`: `quantity => at_least(value)` or `quantity => at_most(value)` pairs
+- `limits`: `quantity => at_least(value)` or `quantity => at_most(value)` pairs, one for a
+  quantity
 - `labels`: `name => Label(text, unit, scale)` pairs, for parameters and quantities. Time is
   `Label("Time", "s")` unless `:time` is given another
 - `solver`, `kwargs...`: forwarded to `solve_steady`. `maxiters` bounds a case that does not
@@ -289,7 +290,7 @@ A [`Sweep`](@ref), to ask with [`profile`](@ref), [`field`](@ref), [`collapse`](
 
 # Throws
 - `ArgumentError`: for a parameter `ssys` does not have, one with no values or with the name
-  of a column of the answers, or a `t` other than 0 with
+  of a column of the answers, a quantity with two limits, or a `t` other than 0 with
   `uncertainties`. Also for a keyword of a transient without `times` or outside `transient`, one
   that saves at other times, an override of what is not a parameter, and `uncertainties` with `callbacks` or `machines`
 - a case's own error, when no case gave a result
@@ -316,6 +317,8 @@ function sweep(
     allunique(_column.(isnothing(times) ? parameters : [parameters; :time])) ||
         throw(ArgumentError("a parameter is swept twice"))
     limits, labels = _pairs.((limits, labels))
+    allunique(_column.(first.(limits))) || throw(ArgumentError(
+        "limits names a quantity twice, and a quantity takes one limit"))
     run = _run(times; overrides, callbacks, machines, transient)
     _check_start(run, uncertainties; kwargs...)
     _check_keywords(run, solver, kwargs)
