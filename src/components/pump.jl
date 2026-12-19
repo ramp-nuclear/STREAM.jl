@@ -26,14 +26,14 @@ A pump, in one of three modes:
 # Returns
 Uncompiled `System`.
 """
-function Pump(dP_pump::Real; name)
+@component function Pump(dP_pump::Real; name)
     two = HydraulicTwoPort(; name)
     @unpack Δp, ṁ = two
     @parameters dP_pump = dP_pump
     return flow_relation(two, [Δp ~ dP_pump])
 end
 
-function Pump(dP_pump::Any; name)
+@component function Pump(dP_pump::Any; name)
     two = HydraulicTwoPort(; name)
     @unpack Δp, ṁ = two
     FType = typeof(dP_pump)
@@ -41,7 +41,7 @@ function Pump(dP_pump::Any; name)
     return flow_relation(two, [Δp ~ dP_pump_fn(t)])
 end
 
-function Pump(; name, ṁ0)
+@component function Pump(; name, ṁ0)
     two = HydraulicTwoPort(; name)
     @unpack ṁ = two
     @parameters ṁ0 = ṁ0

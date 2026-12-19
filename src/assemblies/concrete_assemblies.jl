@@ -45,7 +45,7 @@ After calling this function, refer to sub-components exclusively via the returne
 (e.g. `rods.cac`, `rods.fuel`). The original component variables hold unscoped symbolic
 names and should not be used in equations or connection dicts after composition.
 """
-function symmetric_plate(cac, fuel; name::Symbol)
+@component function symmetric_plate(cac, fuel; name::Symbol)
     connections = faces(
         (cac, :thermal_right) => (fuel, :thermal_left),
         (cac, :thermal_left) => (fuel, :thermal_right),
@@ -71,7 +71,7 @@ After calling this function, refer to sub-components exclusively via the returne
 (e.g. `rods.ch_left`, `rods.fuel`). The original component variables hold unscoped symbolic
 names and should not be used in equations or connection dicts after composition.
 """
-function plate(ch_left, ch_right, fuel; name::Symbol)
+@component function plate(ch_left, ch_right, fuel; name::Symbol)
     connections = faces(
         (ch_left, :thermal_right) => (fuel, :thermal_left),
         (ch_right, :thermal_left) => (fuel, :thermal_right),
@@ -107,7 +107,12 @@ After calling this function, refer to sub-components exclusively via the returne
 (e.g. `osc.channel`, `osc.fuel`). The original component variables hold unscoped symbolic
 names and should not be used in equations or connection dicts after composition.
 """
-function one_sided(channel, fuel; side::Symbol=_sole_face(channel), name::Symbol)
+@component function one_sided(
+    channel,
+    fuel;
+    side::Symbol=_sole_face(channel),
+    name::Symbol,
+)
     _check_side(channel, side)
     connections = if side == :left
         faces((channel, :thermal_left) => (fuel, :thermal_right))
@@ -147,7 +152,12 @@ Uncompiled `System` from [`assembly`](@ref) holding `channel`, `fuel`, and `n` p
 After composition, refer to sub-components through the returned system (e.g.
 `scc.channel`, `scc.fuel`).
 """
-function single_channel(channel, fuel; fuel_side::Symbol=_sole_face(channel), name::Symbol)
+@component function single_channel(
+    channel,
+    fuel;
+    fuel_side::Symbol=_sole_face(channel),
+    name::Symbol,
+)
     _check_side(channel, fuel_side)
     near = fuel_side
     far = fuel_side == :left ? :right : :left
@@ -260,7 +270,7 @@ fuel_assembly([c1, c2], [p1, p2]; bookend=:mixed, start=:channel, name=:asm)
 fuel_assembly([c1, c2, c3], [p1, p2, p3]; closed=true, name=:asm)      # a ring
 ```
 """
-function fuel_assembly(
+@component function fuel_assembly(
     channels::Vector{<:ModelingToolkit.AbstractSystem},
     plates::Vector{<:ModelingToolkit.AbstractSystem};
     bookend::Symbol = :auto,

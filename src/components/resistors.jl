@@ -17,7 +17,7 @@ laminar/turbulent blend and, if asked for, the heated-wall viscosity correction.
 # Ports
 - `inlet`, `outlet` -- `FlowPort` (pressure, mass flow, temperature)
 """
-function FrictionResistor(;
+@component function FrictionResistor(;
     name,
     geometry::Duct,
     darcy::AbstractDarcyFactor=Blasius(),
@@ -50,7 +50,7 @@ Hydrostatic pressure change for a vertical elevation change, `ΔP = ρ g H`.
 # Ports
 - `inlet`, `outlet` -- `FlowPort` (pressure, mass flow, temperature)
 """
-function Gravity(H, g=G_EARTH; name, liquid::AbstractLiquid=coolant())
+@component function Gravity(H, g=G_EARTH; name, liquid::AbstractLiquid=coolant())
     two = HydraulicTwoPort(; name)
     @unpack inlet, Δp = two
     @parameters H = H
@@ -69,7 +69,7 @@ Generic flow resistance with a fixed resistance coefficient.
 # Ports
 - `inlet`, `outlet` -- `FlowPort` (pressure, mass flow, temperature)
 """
-function Resistor(R; name)
+@component function Resistor(R; name)
     two = HydraulicTwoPort(; name)
     @unpack Δp, ṁ = two
     @parameters R = R
@@ -111,7 +111,7 @@ Uncompiled `System` with `inlet` and `outlet` ports.
 - `ArgumentError`: when a value the behaviour needs is missing, when a parabolic `dp` is
   positive, or for an unknown behaviour
 """
-function ResistorFromKnownPoint(;
+@component function ResistorFromKnownPoint(;
     name, dp=nothing, ṁ=nothing, behavior::Symbol=:parabolic, T=nothing,
     liquid::AbstractLiquid=coolant(),
 )
@@ -164,7 +164,7 @@ another function of the same type, as `vfr.k_fn => g`.
 # Ports
 - `inlet`, `outlet` -- `FlowPort` (pressure, mass flow, temperature)
 """
-function VolumetricFlowResistor(;
+@component function VolumetricFlowResistor(;
     name,
     k::Union{Real,Function},
     klow::Real=0.0,
@@ -204,10 +204,49 @@ the roles swapped under reversal. The `ṁ·|ṁ|` form keeps the drop direction
 # Ports
 - `inlet`, `outlet` -- `FlowPort` (pressure, mass flow, temperature)
 """
-function LocalPressureDrop(; name, A1, A2, liquid::AbstractLiquid=coolant())
+@component function LocalPressureDrop(; name, A1, A2, liquid::AbstractLiquid=coolant())
     two = HydraulicTwoPort(; name)
     @unpack inlet, Δp, ṁ = two
     T_in = instream(inlet.T)
     K = LocalLoss.factor(ṁ, A1, A2, μ(liquid, T_in))
-    return flow_relation(two, [Δp ~ -dp(ṁ, ρ(liquid, T_in), K, min(A1, A2))])
+    drop = flow_relation(two, [Δp ~ -dp(ṁ, ρ(liquid, T_in), K, min(A1, A2))])
+    return ModelingToolkit.setmetadata(drop, _FlowAreasKey, (; A1, A2))
+end
+
+"""
+    _FlowAreasKey
+
+The metadata key a [`LocalPressureDrop`](@ref) stores its two flow areas under, read back by
+[`flow_areas`](@ref).
+"""
+struct _FlowAreasKey end
+
+"""
+    flow_areas(drop) -> NamedTuple
+
+The upstream and downstream flow areas a [`LocalPressureDrop`](@ref) was built with.
+
+# Arguments
+- `drop`: a `LocalPressureDrop` system, such as `ssys.entry`
+
+# Returns
+`(; A1, A2)` [m²], as they were given.
+
+# Throws
+- `ArgumentError`: for a system that is not a `LocalPressureDrop`
+
+# Example
+```jldoctest
+julia> entry = Components.LocalPressureDrop(; name=:entry, A1=2.0e-4, A2=1.0e-4);
+
+julia> Components.flow_areas(entry)
+(A1 = 0.0002, A2 = 0.0001)
+```
+"""
+function flow_areas(sys::ModelingToolkit.AbstractSystem)
+    a = ModelingToolkit.getmetadata(sys, _FlowAreasKey, nothing)
+    isnothing(a) && throw(ArgumentError(
+        "$(nameof(sys)) carries no flow areas: only a LocalPressureDrop does",
+    ))
+    return a
 end

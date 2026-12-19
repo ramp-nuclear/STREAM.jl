@@ -218,7 +218,8 @@ _all_variables(vars) =
 Build the composed `System` for a channel variant. Every variant states the heat flow into
 each face and whatever extra variables, equations, observables, and ports it adds, then hands
 them here; the shared core equations and the `compose` call live in one place. The system
-carries `geometry` and `liquid`, for [`duct`](@ref) and [`coolant`](@ref) to read back.
+carries `geometry`, `liquid` and `g`, for [`duct`](@ref), [`coolant`](@ref) and
+[`axial_gravity`](@ref) to read back.
 """
 function _channel_system(;
     name, n::Int, geometry::Duct, g, darcy, liquid,
@@ -232,11 +233,51 @@ function _channel_system(;
     return compose(
         System(_flat(core.eqs, extra_eqs), t, all_vars, pars;
                observed=_flat(core.obs, extra_obs), name,
-               metadata=(_DuctKey => geometry, _CoolantKey => liquid)),
+               metadata=(_DuctKey => geometry, _CoolantKey => liquid, _GravityKey => g)),
         inlet,
         outlet,
         extra_ports...,
     )
+end
+
+"""
+    _GravityKey
+
+The metadata key a channel stores its `g` under, read back by [`axial_gravity`](@ref).
+"""
+struct _GravityKey end
+
+"""
+    axial_gravity(channel) -> Real
+
+The gravitational acceleration along the flow a channel was built with, its `g`: positive
+when forward flow rises, negative when it falls, 0.0 for a horizontal channel.
+
+# Arguments
+- `channel`: a channel system, such as `ssys.cell.ch`
+
+# Returns
+The channel's `g` [m/s²], as it was given.
+
+# Throws
+- `ArgumentError`: for a system that is not a STREAM channel
+
+# Example
+```jldoctest
+julia> geometry = Duct(0.6, Circular(0.01));
+
+julia> ch = Components.Channel(; name=:ch, n=3, geometry, g=-G_EARTH);
+
+julia> Components.axial_gravity(ch)
+-9.80665
+```
+"""
+function axial_gravity(sys::ModelingToolkit.AbstractSystem)
+    g = ModelingToolkit.getmetadata(sys, _GravityKey, nothing)
+    isnothing(g) && throw(ArgumentError(
+        "$(nameof(sys)) carries no axial gravity: only a channel built by STREAM does",
+    ))
+    return g
 end
 
 """
@@ -303,7 +344,7 @@ expression in `t`. See [Bind a wall temperature or heat flux](@ref).
 - `inlet`, `outlet` -- `FlowPort` (mass + momentum + stream T)
   *No thermal ports: see the external-input variables above.*
 """
-function Channel(;
+@component function Channel(;
     name,
     n::Int,
     geometry::Duct,
@@ -377,7 +418,7 @@ connections = [
 - `inlet`, `outlet` -- `FlowPort` (mass + momentum + stream T)
   *No heat-flux ports: see the external-input variables above.*
 """
-function ChannelHeatFlux(;
+@component function ChannelHeatFlux(;
     name,
     n::Int,
     geometry::Duct,
@@ -431,7 +472,7 @@ heated width.
 - `thermal_<face>[1:n]` -- a `ThermalPort` array per face, one port per axial cell, such as
   `thermal_left`
 """
-function ChannelAndContacts(;
+@component function ChannelAndContacts(;
     name,
     n::Int,
     geometry::Duct,

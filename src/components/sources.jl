@@ -24,7 +24,7 @@ component.
 - `h(t)`: convective conductance [W/(m^2·K)].
 - `T_fluid(t)`: bulk fluid temperature [°C].
 """
-function ConvectiveBoundary(; name, area)
+@component function ConvectiveBoundary(; name, area)
     @parameters area = area
     @named thermal = ThermalPort()
     @variables h(t) T_fluid(t)

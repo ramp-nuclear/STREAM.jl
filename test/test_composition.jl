@@ -21,6 +21,42 @@ function _mtr_pair(; n=4, nz=4, nx=2, power=1.0e3)
     return cac, fuel
 end
 
+@testset "a component records the constructor that built it" begin
+    cac, fuel = _mtr_pair()
+    parts = [
+        cac,
+        fuel,
+        symmetric_plate(cac, fuel; name=:cell),
+        Pump(1.0; name=:pump),
+        LocalPressureDrop(; name=:entry, A1=2.0e-4, A2=1.0e-4),
+        Flapper(; name=:flap),
+        Environment(; name=:pool),
+    ]
+    @test built_by.(parts) == [ChannelAndContacts, HeatDiffusion, symmetric_plate, Pump,
+                               LocalPressureDrop, Flapper, Environment]
+end
+
+@testset "a compiled model keeps what built each part" begin
+    @named pump = Pump(3.0e4)
+    @named bc = HeatExchanger(40.0)
+    @named r = Resistor(1.0e6)
+    conns = [inseries(pump, bc, r, pump), pump.inlet.p ~ 1.0e5]
+    @mtkcompile ssys = assembly(conns, pump, bc, r)
+    @test built_by.([ssys.pump, ssys.bc, ssys.r, ssys.pump.inlet]) ==
+          [Pump, HeatExchanger, Resistor, FlowPort]
+end
+
+@testset "a system no constructor built records none" begin
+    @test isnothing(built_by(assembly(Equation[], Pump(1.0; name=:pump); name=:loop)))
+end
+
+@testset "a system whose constructor is not a global records none" begin
+    @component function _local_part(; name)
+        return System(Equation[], t, [], []; name)
+    end
+    @test isnothing(built_by(_local_part(; name=:part)))
+end
+
 # port helper
 @testset "port helper — indexed thermal port access on uncompiled CAC" begin
     cac, _ = _mtr_pair()

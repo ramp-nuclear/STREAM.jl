@@ -90,6 +90,14 @@ end
     @test_throws TypeError Cylinder(; r=ACROSS, z=(0, 1), material=UNIT)
 end
 
+@testset "a solid carries its body" begin
+    slab = Slab(; x=[0.0, 1.0], z=[0.0, 1.0], y=1.0, material=UNIT)
+    @named hd = HeatDiffusion(slab; power=0.0)
+    @test body(hd) === slab
+    @test body(fixed_walls(hd).hd) === slab
+    @test_throws ArgumentError body(Pump(1.0; name=:pump))
+end
+
 @testset "a slab has a port per cell on each face" begin
     @named hd = HeatDiffusion(Slab(; x=ACROSS, z=ALONG, y=1.0, material=UNIT))
     @test names_of(hd) == Set([Symbol.(:thermal_left, 1:3); Symbol.(:thermal_right, 1:3)])
