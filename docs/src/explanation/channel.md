@@ -136,7 +136,7 @@ A rectangular channel 2.4 mm by 67 mm and 0.6 m long, with water entering at the
 using STREAM, CairoMakie
 using STREAM.Components: Pump, HeatExchanger, Channel
 using STREAM.Assemblies: inseries
-using STREAM.Utilities: cosine_shape
+using STREAM.Utilities: cosine_shape, cell_centers
 using ModelingToolkit: @named, mtkcompile
 
 n = 20
@@ -157,7 +157,7 @@ connections = [
 sys = mtkcompile(loop)
 sol = solve_steady(sys)
 
-z = ((1:n) .- 0.5) .* geometry.L ./ n
+z = cell_centers(sys.ch)
 fig = Figure(size=(700, 420))
 ax = Axis(fig[1, 1]; xlabel="distance from the inlet [m]", ylabel="temperature [°C]")
 lines!(ax, z, T_wall; label="wall")

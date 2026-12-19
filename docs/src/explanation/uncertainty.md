@@ -96,6 +96,7 @@ using STREAM
 using STREAM.UQ
 using STREAM.Components: Pump, HeatExchanger, HeatDiffusion, Slab, ChannelAndContacts
 using STREAM.Assemblies: inseries, symmetric_plate
+using STREAM.Utilities: cell_centers
 using ModelingToolkit: @named, mtkcompile
 using CairoMakie
 using Random: Xoshiro
@@ -116,7 +117,7 @@ sys = mtkcompile(loop)
 prob = SteadyUQ(sys, [], [sys.pump.ṁ0]; output=sys.cell.ch.T_wall_left)
 s = local_sensitivities(prob)
 
-z = ((1:n) .- 0.5) .* 0.6 ./ n
+z = cell_centers(sys.cell.ch)
 fig = Figure(size=(760, 380))
 upper_gap = Float64[]
 for (k, σ) in enumerate((0.05, 0.25))

@@ -239,6 +239,74 @@ function x_boundaries(clad_N, fuel_N, clad_w, meat_w)
 end
 
 """
+    cell_centers(channel) -> Vector
+    cell_centers(sol, channel) -> Vector
+
+The position of each cell's center along a channel [m], measured from its `inlet` port, for
+plotting a profile: `lines!(ax, cell_centers(ch), sol[ch.T])`. Each center is the midpoint of
+the two cell boundaries the channel recorded when it was built.
+
+Cell `i` of every per-cell variable of the channel (`T`, `T_wall_left`, `q_left`, ...) sits
+at the `i`-th position, in either flow direction. In reversed flow the coolant enters at the
+`outlet` end and moves from the last position to the first. The channel's `g` says which end
+is up:
+
+| `g`         | the `inlet` is | the positions run       |
+|:------------|:---------------|:------------------------|
+| `-G_EARTH`  | at the top     | down from the top       |
+| `+G_EARTH`  | at the bottom  | up from the bottom      |
+| `0.0`       | level          | along the channel       |
+
+# Arguments
+- `channel`: a STREAM channel, such as `sys.cell.ch`
+- `sol`: a steady or transient solution of the system holding `channel`, to read a length
+  that is a design knob ([`@design_knob`](@ref STREAM.@design_knob))
+
+# Returns
+One position per cell, `n` in all.
+
+# Throws
+- `ArgumentError`: for a system that is not a STREAM channel, and from the one-argument
+  form for a channel whose length is a design knob
+
+# Examples
+```jldoctest
+julia> ch = Components.Channel(; name=:ch, n=4, geometry=Duct(1.0, Circular(0.01)));
+
+julia> Utilities.cell_centers(ch)
+4-element Vector{Float64}:
+ 0.125
+ 0.375
+ 0.625
+ 0.875
+```
+"""
+function cell_centers(channel)
+    z = Symbolics.value.(_cell_boundaries(channel))
+    all(x -> x isa Real, z) || throw(ArgumentError(
+        "the length of $(nameof(channel)) is a design knob: read it from a solution with " *
+        "cell_centers(sol, channel)"))
+    return _midpoints(z)
+end
+
+function cell_centers(sol, channel)
+    z = map(_cell_boundaries(channel)) do boundary
+        # A number is read as it is, also one a knob elsewhere in the duct wrapped as symbolic.
+        value = Symbolics.value(boundary)
+        return value isa Real ? value : sol.ps[boundary]
+    end
+    return _midpoints(z)
+end
+
+"""
+    _midpoints(z) -> Vector
+
+The midpoint of each pair of neighbouring boundaries in `z`, one fewer than `z` holds. The
+boundaries may be any distance apart.
+"""
+_midpoints(z) = (z[1:(end - 1)] .+ z[2:end]) ./ 2
+
+"""
     local_power_shift(power, relative_shift=1.0, percentile=90.0) -> Array
 
 A power shape with its hottest rows raised by `relative_shift` and the rest lowered to keep

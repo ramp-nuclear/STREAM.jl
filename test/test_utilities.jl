@@ -2,6 +2,11 @@ using Test
 using Random
 using STREAM
 using STREAM.Utilities
+using STREAM.Components: Pump, HeatExchanger, Channel, _BoundariesKey
+using STREAM.Assemblies: inseries
+using ModelingToolkit: @named, mtkcompile, setmetadata
+
+@isdefined(build_loop) || include("fixtures.jl")
 
 # Seed locally so the random-matrix invariants below are reproducible when this file runs on its
 # own, not only under runtests.jl (which seeds for the whole suite via preamble.jl).
@@ -177,6 +182,46 @@ end
     @test x_boundaries(2, 3, 0.4e-3, 0.5e-3) ≈
           [0.0, 0.0002, 0.0004, 0.0005666666666666667, 0.0007333333333333333, 0.0009, 0.0011, 0.0013]
     @test x_boundaries(0, 4, 1.0, 2.0) ≈ 0:0.5:2
+end
+
+@testset "cell_centers" begin
+    @testset "a fixed length, with or without a solution" begin
+        sys = build_loop(; n=4)
+        @test cell_centers(sys.ch) ≈ [0.075, 0.225, 0.375, 0.525]
+        @test cell_centers(solve_steady(sys), sys.ch) ≈ cell_centers(sys.ch)
+    end
+
+    @testset "a knob length, read from the solution" begin
+        L = @design_knob L = 0.6
+        @named pump = Pump(3.0e4)
+        @named hx = HeatExchanger(40.0)
+        @named ch = Channel(; n=4, geometry=Duct(L, Circular(0.01)), h=5000.0)
+        connections = [inseries(pump, hx, ch, pump), pump.inlet.p ~ 1.0e5,
+                       ch.T_wall_outer .~ 100.0]
+        sys = mtkcompile(assembly(connections, pump, hx, ch; name=:loop))
+        @test_throws ArgumentError cell_centers(sys.ch)
+        steady = solve_steady(sys, [L => 0.8])
+        @test cell_centers(steady, sys.ch) ≈ [0.1, 0.3, 0.5, 0.7]
+        transient = solve_transient(sys, steady, [0.0, 1.0]; overrides=[L => 0.8])
+        @test cell_centers(transient, sys.ch) ≈ cell_centers(steady, sys.ch)
+    end
+
+    @testset "a fixed length beside a knob heated width" begin
+        w = @design_knob w = 0.03
+        ch = Channel(; name=:ch, n=4, geometry=Duct(0.6, Circular(0.01); heated=w))
+        @test cell_centers(ch) ≈ [0.075, 0.225, 0.375, 0.525]
+    end
+
+    @testset "cells of unequal length are centered on their own midpoints" begin
+        ch = Channel(; name=:ch, n=3, geometry=Duct(1.0, Circular(0.01)))
+        # No constructor takes boundaries yet, so record unequal ones on the channel.
+        unequal = setmetadata(ch, _BoundariesKey, [0.0, 0.1, 0.4, 1.0])
+        @test cell_centers(unequal) ≈ [0.05, 0.25, 0.7]
+    end
+
+    @testset "cell_centers refuses a system that is not a channel" begin
+        @test_throws ArgumentError cell_centers(Pump(3.0e4; name=:pump))
+    end
 end
 
 @testset "local_power_shift (Python STREAM's power_perturbations tests)" begin

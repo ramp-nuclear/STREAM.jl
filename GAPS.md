@@ -23,6 +23,7 @@ checked and found equivalent is listed at the end, so nobody has to re-derive it
   5. [Hydraulic components](#5-hydraulic-components)
   6. [Debugging and drawing a model](#6-debugging-and-drawing-a-model)
   7. [Uncertainty quantification](#7-uncertainty-quantification)
+  8. [Axial cells](#8-axial-cells)
 - [Not planned](#not-planned)
 - [Deliberate departures from Python](#deliberate-departures-from-python)
 - [Following Python where the physics is open](#following-python-where-the-physics-is-open)
@@ -179,6 +180,22 @@ What remains:
   With a shape entry per cell, an adjoint (SciMLSensitivity) beats forward mode.
 
 **Size:** medium for the state machine change; small for the indices.
+
+### 8. Axial cells
+
+- **Cells of any length.** A channel splits its length into `n` equal cells. Python's channel
+  takes any `z_boundaries`, so its cells can differ in length. The channel records the
+  boundaries of its cells when it is built, and `Utilities.cell_centers` reads them. Closing
+  the gap means the channel constructors take boundaries instead of `n`, and every place that
+  takes one cell length as `L / n` takes it per cell: `_channel_core`, each channel variant,
+  `ChannelState(sol, channel)`, the default of `q_OSV_saha_zuber`, and the far face of
+  `single_channel`.
+- **A solid's rows against a channel's cells.** `Connect.face` joins solid row `i` to channel
+  cell `i` and checks only that their counts match. A `Slab` or `Cylinder` whose `z` is graded,
+  or spans a length other than the channel's, heats each cell from a row at another height,
+  and nothing reports it.
+
+**Size:** small for the check; medium for cells of any length, which touches every channel.
 
 ---
 
