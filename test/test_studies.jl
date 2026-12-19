@@ -229,6 +229,8 @@ end
                     over=:time => maximum)),
     ("a run solved with save_idxs", "solve it without",
      () -> profile(solve_transient(REACTOR, AT_POWER, 0.0:1.0; save_idxs=[MESH[1, 1]]), FACE)),
+    ("a limit's reducer over time for a quantity with no limit", "write time => minimum",
+     () -> profile(SCRAM, FACE; over=:time)),
     ("sweeping a variable", "is not a parameter",
      () -> sweep(LOOP, Pair[], LOOP.cell.ch.T_out => [1.0])),
 )
@@ -509,6 +511,13 @@ end
     thickness = only(filter(p -> string(p) == "thickness", parameters(LOOP)))
     thick = sweep(LOOP, Pair[], thickness => [0.00127, 0.0020])
     @test_throws "dimensions change" field(thick, LOOP.cell.fuel; over=thickness => maximum)
+end
+
+@testset "a parameter alone in over takes the reducer of each quantity's limit" begin
+    study = given_sweep((a, b) -> (; high=a * b, low=a * b), :a => 1:2, :b => 1:3;
+                        limits=[:high => at_most(5.0), :low => at_least(2.0)])
+    rows = table(collapse(study, :high, :low; versus=:a, over=:b))
+    @test [r.value for r in rows] == [3.0, 1.0, 6.0, 2.0]
 end
 
 # required, on the plate.

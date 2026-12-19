@@ -52,7 +52,8 @@ limit declared in it. A quantity with no limit takes a reducer, as in `q => maxi
 
 `at=[s => value]` picks cases by a third parameter `s`, and `at=[s => [value, other]]` several.
 Left free, `s` gives a line for each of its values. `over=s => maximum` takes the answer over them
-instead, or over those `at` picks. A map needs `s` fixed, taken over or put on `col`, and a field needs every parameter fixed
+instead, or over those `at` picks, and `over=s` alone takes each quantity at its worst for its
+limit. A map needs `s` fixed, taken over or put on `col`, and a field needs every parameter fixed
 or taken over.
 `sigma` sets the width of the uncertainty band.
 

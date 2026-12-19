@@ -259,6 +259,11 @@ else
         @test axis_of(fig).title[] == "max over Flow from 0.2 to 0.3 kg/s"
     end
 
+    @testset "the title says an answer is the worst over a parameter given alone" begin
+        fig = Makie.plot(collapse(GIVEN, :rise; versus=:power, over=:flow))
+        @test axis_of(fig).title[] == "worst over Flow from 0.2 to 0.3 kg/s"
+    end
+
     @testset "drawing a required answer with no versus says $what" for (what, study, message) in (
         ("to pass it, with a parameter left", GIVEN, "pass versus to required"),
         ("to plot the curve, with none left", given_sweep(p -> plate(p, 0.2), POWERS;

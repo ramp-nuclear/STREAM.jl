@@ -144,6 +144,9 @@ over the gaps:
 plot(collapse(study, wall; versus=power, over=gap => maximum))
 ```
 
+`over=gap` alone takes the reducer from the limit, here the same one. Use it for several
+quantities, when one is safe below its limit and another above.
+
 `over` is applied first, to each cell; the quantity's own reducer, here the one its limit gives,
 then acts on the result. The power at which the wall stays within its limit whatever the gap is
 the one the worst gap allows:

@@ -542,8 +542,8 @@ end
     Reduction
 
 How a study came from another, `study`, with the parameter `axis` reduced away: `reducer` takes
-the values along it to one, and `cases[I]` are the indices in `study` of those that case `I`
-is made of.
+the values along it to one, or with `nothing`, the reducer of each quantity's limit does, and
+`cases[I]` are the indices in `study` of those that case `I` is made of.
 """
 struct Reduction{S<:Sweep,F,C}
     study::S
@@ -565,7 +565,8 @@ _is_reduced((; study, axis)::Reduction, parameter) =
     _over(study, axis => reducer) -> Sweep
 
 `study` with one parameter less. A quantity in one of its cases is, cell by cell, the `reducer`
-of its values along `axis`. A case is a hole when any of those it is made of is.
+of its values along `axis`, or the worst of them for its limit when `reducer` is `nothing`. A
+case is a hole when any of those it is made of is.
 """
 function _over(s::Sweep, (axis, reducer)::Pair)
     d, label = _dimension(s, axis), _label(s, axis)
@@ -592,10 +593,20 @@ The cases a question is asked of: those of `study` that `at` selects, taken over
 in `over`, one after the other.
 """
 function _asked(s::Sweep, at, over)
-    over = _pairs(over)
+    over = _reductions(over)
     _check_once("over", over)
     return foldl(_over, over; init=_select(s, _pairs(at)))
 end
+
+"""
+    _reductions(over) -> Vector{Pair}
+
+The `parameter => reducer` pairs of `over`, with `nothing` for a parameter given alone.
+"""
+_reductions(over::Union{AbstractVector,Tuple}) = Pair[_reduction(o) for o in over]
+_reductions(over) = Pair[_reduction(over)]
+_reduction(p::Pair) = p
+_reduction(axis) = axis => nothing
 
 """
     _over_text(study) -> String
@@ -621,6 +632,7 @@ none.
 """
 function _reducer_text(f)
     f === identity && return ""
+    isnothing(f) && return "worst "
     f === minimum && return "min "
     f === maximum && return "max "
     return startswith(string(nameof(f)), '#') ? "" : "$(nameof(f)) "
@@ -646,10 +658,24 @@ function _read(::Nothing, s, I, q::Symbol, sigma)
 end
 _read(::Nothing, s, I, q::Function, _) = _exact(q(s.solutions[I]))
 _read(::Nothing, s, I, q, _) = _exact(s.solutions[I][q])
-function _read((; study, reducer, cases)::Reduction, _, I, q, sigma)
+function _read((; study, axis, reducer, cases)::Reduction, _, I, q, sigma)
     bands = [_read(study, J, q, sigma) for J in cases[I]]
+    reducer = @something reducer _limit_reducer(study, q, axis)
     return NamedTuple(edge => _each(reducer, getproperty.(bands, edge))
                       for edge in keys(first(bands)))
+end
+
+"""
+    _limit_reducer(study, quantity, given) -> Function
+
+The reducer that a limit gives its quantity. `given` is what was written without one.
+"""
+function _limit_reducer(s::Sweep, q, given)
+    limit = _limit(s, q)
+    isnothing(limit) && throw(ArgumentError(
+        "$(_fullname(q)) has no limit to take a reducer from: write " *
+        "$(_fullname(given)) => minimum"))
+    return _worst(limit)
 end
 
 """

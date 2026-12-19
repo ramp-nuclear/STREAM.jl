@@ -62,10 +62,12 @@ Quantities with one value per cell, in every case `at` selects, or in one soluti
 - `over`: `parameter => reducer` pairs, each a parameter to reduce away, and the function that
   reduces it. `over=:time => maximum` gives the highest value each cell reaches. The reducer is
   given a cell's values in order of the parameter, those `at` selects, and its result counts as
-  a value of the quantity. It sees the values solved, or the states saved, and nothing between
-  them. Where any of those has no result, neither has the reduction. The reducer is applied to
-  each edge of a band by itself, so `lower` and `upper` bound the result of `minimum` and
-  `maximum`, and not of a reducer that falls as its values rise
+  a value of the quantity. A parameter alone, as in `over=:time`, takes the reducer of each
+  quantity's limit, as a quantity alone does in [`collapse`](@ref). A reducer sees the values
+  solved, or the states saved, and nothing between them. Where any of those has no result,
+  neither has the reduction. The reducer is applied to each edge of a band by itself, so `lower`
+  and `upper` bound the result of `minimum` and `maximum`, and not of a reducer that falls as its
+  values rise
 - `along`: the cells' positions, such as
   [`cell_centers(ssys.ch)`](@ref STREAM.Utilities.cell_centers). By default the cells are
   numbered
@@ -201,13 +203,7 @@ end
 
 _with_reducer(::Sweep, spec::Pair) = spec
 _with_reducer(::Sweep, (q, (reducer, _))::Pair{<:Any,<:Pair}) = q => reducer
-function _with_reducer(s::Sweep, q)
-    limit = _limit(s, q)
-    isnothing(limit) && throw(ArgumentError(
-        "$(_fullname(q)) has no limit to take a reducer from: write " *
-        "$(_fullname(q)) => minimum"))
-    return q => _worst(limit)
-end
+_with_reducer(s::Sweep, q) = q => _limit_reducer(s, q, q)
 
 _own_label(_) = nothing
 _own_label((_, (_, label))::Pair{<:Any,<:Pair}) = label
