@@ -9,7 +9,7 @@ using STREAM.Utilities: cosine_shape
 using ModelingToolkit: @named, mtkcompile
 using OrdinaryDiffEq: Rodas5P
 using OrdinaryDiffEqNonlinearSolve: BrownFullBasicInit
-using SteadyStateDiffEq: DynamicSS
+using SteadyStateDiffEq: DynamicSS, successful_retcode
 
 case = (
     L=0.6, n=6, nx=2,                                  # heated length [m], axial and lateral cells
@@ -103,9 +103,10 @@ design = [sys.primary.inlet.ṁ => ṁ_design,
           sys.riser.inlet.ṁ => ṁ_design,
           ch_high.inlet.ṁ => case.types.high.design_ṁ,
           ch_low.inlet.ṁ => case.types.low.design_ṁ]
-sol_ss = solve_steady(sys, design; solver=DynamicSS(Rodas5P()), abstol=1e-10, reltol=1e-10)
+sol_ss = solve_steady(sys, design; solver=DynamicSS(Rodas5P()), abstol=1e-8, reltol=1e-10)
 sol_ss.retcode
 
+@assert successful_retcode(sol_ss)
 @assert isapprox(sol_ss[ch_high.inlet.ṁ], case.types.high.design_ṁ; rtol=0.02)
 @assert isapprox(sol_ss[ch_low.inlet.ṁ], case.types.low.design_ṁ; rtol=0.02)
 @assert isapprox(sol_ss[sys.pk.P], 1.0; rtol=1e-9)
