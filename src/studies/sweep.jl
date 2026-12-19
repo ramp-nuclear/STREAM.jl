@@ -279,7 +279,9 @@ trips = sweep(ssys, Pair[], ssys.fuel.power => 1e4:1e4:8e4; times=0.0:0.1:10.0,
   One that sets a parameter changes it at the earlier times too, unless it is a discrete variable
   of the model
 - `machines`: every `StateMachine` the model or the callbacks read, or the only one, reset before
-  each case. One left out stays tripped in the cases after the first that trips it
+  each case. With `callbacks`, leaving out one the model follows is an error. One that only a
+  callback or a function of your own holds cannot be found, and stays tripped in the cases after
+  the first that trips it
 - `transient`: the keywords of `solve_transient` for the runs, such as
   `(; solver=FBDF(), reltol=1e-8)`. The band of a run takes its `solver`, `abstol`, `reltol` and
   `initializealg`, and no other
@@ -292,7 +294,8 @@ A [`Sweep`](@ref), to ask with [`profile`](@ref), [`field`](@ref), [`collapse`](
 - `ArgumentError`: for a parameter `ssys` does not have, one with no values or with the name
   of a column of the answers, a quantity with two limits, or a `t` other than 0 with
   `uncertainties`. Also for a keyword of a transient without `times` or outside `transient`, one
-  that saves at other times, an override of what is not a parameter, and `uncertainties` with `callbacks` or `machines`
+  that saves at other times, an override of what is not a parameter, a machine the model follows
+  that `machines` leaves out, and `uncertainties` with `callbacks` or `machines`
 - a case's own error, when no case gave a result
 """
 function sweep(
@@ -323,6 +326,7 @@ function sweep(
     _check_start(run, uncertainties; kwargs...)
     _check_keywords(run, solver, kwargs)
     _check_parameters(ssys, first.(overrides))
+    _check_machines(ssys, op, run)
     levels = Vector{Float64}[sort!(unique(Float64.(last(a)))) for a in axes]
     cases = map(Iterators.product(levels...)) do values
         _attempt(ssys, [op; parameters .=> values], run; output, check, uncertainties, solver,
@@ -380,6 +384,25 @@ function _check_keywords((; transient), solver, steady)
     isempty(misplaced) || throw(ArgumentError(
         "the steady solves take a steady solver, abstol, reltol and maxiters, and not this " *
         "$(first(misplaced)): put it in transient=(; $(first(misplaced))=...)"))
+end
+
+"""
+    _check_machines(ssys, op, run)
+
+Throw an `ArgumentError` when a `run` with callbacks, which can move a `StateMachine`, leaves
+out of its `machines` one that a callable parameter of `ssys` follows.
+"""
+_check_machines(_, _, ::Nothing) = nothing
+function _check_machines(ssys, op, (; overrides, callbacks, machines))
+    isnothing(callbacks) && return
+    declared = _last_given([collect(initial_conditions(ssys)); op])
+    for (p, value) in [declared; overrides]
+        follower = SymbolicUtils.unwrap_const(value)
+        hasproperty(follower, :machine) && follower.machine isa StateMachine || continue
+        any(m -> m === follower.machine, machines) || throw(ArgumentError(
+            "$(_fullname(p)) follows a StateMachine that machines leaves out: name it there, or " *
+            "what trips it in one case leaves it tripped in the next"))
+    end
 end
 
 """

@@ -181,6 +181,9 @@ study = sweep(sys, [channel.inlet.ṁ => 0.6], power => (20:10:60) .* 1e3; times
                       :t_trip => Label("Trip", "s")])
 ```
 
+Leaving `machine` out is an error here, since the rods follow it. A machine that only a callback
+or a function of your own holds cannot be found, and stays tripped from one case to the next.
+
 The study has the swept parameters and then `:time`, and every question takes it as it takes any
 parameter:
 

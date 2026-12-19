@@ -292,6 +292,8 @@ end
      () -> head_losses([2.0e4]; t=1.0)),
     ("one time", "a start and an end", () -> head_losses([2.0e4]; times=[0.0])),
     ("one time given twice", "a start and an end", () -> head_losses([2.0e4]; times=[0.0, 0.0])),
+    ("the machine of the rods left out", "pk.rho_c_fn follows a StateMachine that machines",
+     () -> head_losses([2.0e4]; machines=())),
     ("two limits on one quantity", "a quantity takes one limit",
      () -> sweep(LOOP, Pair[]; output=rise, limits=[:rise => at_least(2.0), :rise => at_most(5.0)])),
     ("an uncertainty of a run with a trip", "do not go with callbacks or machines",
@@ -693,6 +695,14 @@ end
 @testset "one machine and one override need no list around them" begin
     study = head_losses([2.0e4]; machines=TRIP, overrides=HEAD => 1.0e4)
     @test [o.face for o in study.outputs[1, :]] == [o.face for o in LOSSES.outputs[1, :]]
+end
+
+@testset "the machine of a flapper left out of machines is an error that names the flapper" begin
+    parts = [Pump(1.0e4; name=:pump), HeatExchanger(20.0; name=:hx),
+             Flapper(; machine=StateMachine(; initial_state=:CLOSED), name=:flapper)]
+    @named loop = assembly([inseries(parts..., first(parts)), parts[1].inlet.p ~ 1.0e5], parts...)
+    @test_throws "flapper.xi_fn follows a StateMachine" sweep(
+        mtkcompile(loop), Pair[]; times=0.0:1.0, callbacks=CallbackSet())
 end
 
 @testset "a time inside a run that was not saved is an error that names it" begin

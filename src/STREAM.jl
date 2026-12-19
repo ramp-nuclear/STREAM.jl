@@ -519,7 +519,7 @@ loaded, as `STREAMMeasurementsExt` does for [`UQ.measurements`](@ref STREAM.UQ.m
 Without a Makie backend they have no methods.
 """
 module Studies
-using ModelingToolkit: Symbolics, parameters, unknowns
+using ModelingToolkit: Symbolics, SymbolicUtils, initial_conditions, parameters, unknowns
 using OrdinaryDiffEq: SciMLBase
 using OrdinaryDiffEq.SciMLBase: NonlinearSolution, ODESolution, successful_retcode
 using Statistics: mean
