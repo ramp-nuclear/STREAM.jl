@@ -116,9 +116,11 @@ function unmet! end
     across_hole!(ax, drawn; markersize, strokewidth)
 
 Mark with an open circle each value read across a case with no result, between the solved cases
-on either side: a point of a [`Required`](@ref) whose `across_hole` is true in the
+on either side. `plot` adds the circles only when asked.
+
+Such a value is a point of a [`Required`](@ref) whose `across_hole` is true in the
 [`table`](@ref STREAM.UQ.table), or a place where the curve of a [`Collapsed`](@ref) meets its
-limit. `plot` adds the circles only when asked. On a map or a field it draws nothing.
+limit. On a map or a field it draws nothing.
 """
 function across_hole! end
 
