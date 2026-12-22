@@ -70,16 +70,16 @@ solver reports success for a state that means nothing. A plot of the worst cell 
 
 ```@example questions
 worst = table(collapse(cold, wall; versus=gap)) # hide
-@assert count(r -> r.gap ≈ 0.0024, worst) == 2 # hide
-@assert all(r -> r.gap ≈ 0.0024 ? 1500 < r.value < 2500 : r.value < 500, worst) # hide
+@assert any(r -> r.gap ≈ 0.0024 && 1500 < r.value < 2500, worst) # hide
+@assert all(r -> r.value < 500, filter(r -> !(r.gap ≈ 0.0024), worst)) # hide
 plot(collapse(cold, wall; versus=gap))
 ```
 
-At 2.4 mm the hottest wall is at 2000 °C at both powers, far from the gaps on either side, so
-the two lines peak on top of each other. The equations balance there, but the correlations mean
-nothing at such a temperature. So plot the worst cell first, and look for a point that does not
-belong with its neighbours. Started from 0.6 kg/s, all ten cases have a result, and no wall
-passes its limit:
+At 2.4 mm a hottest wall is at 2000 °C, far from the gaps on either side. The equations
+balance there, but the correlations mean nothing at such a temperature. Which cases end in
+such a state depends on the path the solver takes, and can change with the version of Julia.
+So plot the worst cell first, and look for a point that does not belong with its neighbours.
+Started from 0.6 kg/s, all ten cases have a result, and no wall passes its limit:
 
 ```@example questions
 warm = sweep(sys, [channel.inlet.ṁ => 0.6], gaps, between; limits=study.limits,
