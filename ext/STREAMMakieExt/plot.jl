@@ -315,9 +315,14 @@ end
 
 The parameter a `Required` is drawn against, which it must have been asked with.
 """
-_versus(a::Required) = isnothing(a.versus) ?
-    throw(ArgumentError("pass versus to required, to draw its answer against a parameter")) :
-    a.versus
+function _versus(a::Required)
+    isnothing(a.versus) || return a.versus
+    length(a.study.parameters) > 1 && throw(ArgumentError(
+        "pass versus to required, to draw its answer against a parameter"))
+    solved = _label(a.study, a.solve_for).text
+    throw(ArgumentError("the answer is one value of $solved, with no parameter to draw it " *
+                        "against: plot the collapse of the same quantity versus $solved"))
+end
 
 """
     _value_label(answer) -> Label
@@ -348,29 +353,16 @@ _value_labels(a::Collapsed) = map(a.quantities, a.reducers, a.labels) do q, redu
 end
 
 """
-    _reducer_text(reducer) -> String
-
-The name of a reducer as it goes in front of a quantity, as `"max "`. An anonymous function has
-none.
-"""
-function _reducer_text(f)
-    f === identity && return ""
-    f === minimum && return "min "
-    f === maximum && return "max "
-    return startswith(string(nameof(f)), '#') ? "" : "$(nameof(f)) "
-end
-
-"""
     _subtitle(answer) -> String
 
-What the axes do not say: the targets of a `Required`, the parameters held at one value, and
-the bound.
+What the axes do not say: the targets of a `Required`, what was reduced over, the parameters
+held at one value, and the bound.
 """
 function _subtitle(a)
     s = a.study
-    held = [p => only(l) for (p, l) in zip(s.parameters, s.levels)
-            if length(l) == 1 && !any(f -> _same(first(f), p), a.at)]
-    return join(filter(!isempty, [_targets(a), _describe(s, [a.at; held]), _bound(a)]), "; ")
+    held = [p => only(l) for (p, l) in zip(s.parameters, s.levels) if length(l) == 1]
+    return join(filter(!isempty, [_targets(a), _over_text(s), _describe(s, held), _bound(a)]),
+                "; ")
 end
 
 """

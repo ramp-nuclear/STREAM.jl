@@ -19,24 +19,28 @@ end
 
 """
     required(study, quantities...; solve_for, versus=nothing, equals=nothing, at=Pair[],
-             sigma=1.0, bound=:nominal) -> Required
+             over=Pair[], sigma=1.0, bound=:nominal) -> Required
+    required(sol, quantities...; solve_for, equals, kwargs...) -> Required
 
 The value of `solve_for` at which each quantity passes its limit, at every value of `versus`:
-the power each limit allows at each flow, say.
+the power each limit allows at each flow, say, or the time a transient reaches a value.
 
 Each case is first reduced to one number, as [`collapse`](@ref) does, and the place is found
 by straight lines between the solved cases. [`binding`](@ref) then keeps the limit met first.
 
 # Arguments
 - `study`: a [`Sweep`](@ref)
+- `sol`: a transient solution, as for [`profile`](@ref). It has no limits, so it needs `equals`
 - `quantities`: each a quantity, `quantity => reducer` or `quantity => reducer => Label(...)`,
   as for [`collapse`](@ref). One with a label of its own needs `equals`
-- `solve_for`: the parameter to solve for
+- `solve_for`: the parameter to solve for. A transient has one, `:time`
 - `versus`: the parameter to show the answer against. Every parameter `at` leaves free is
   kept, one row per value, whether it is named here or not
 - `equals`: the value to meet in place of the declared limits: a number, or
   `quantity => number` pairs
-- `at`: `parameter => value` pairs, at values that were solved
+- `at`: `parameter => value` pairs, as for [`profile`](@ref). The curve is read from the
+  values of `solve_for` named there alone
+- `over`: `parameter => reducer` pairs, as for [`collapse`](@ref)
 - `sigma`: how many standard deviations the band spans
 - `bound`: the curve followed to the limit: the `:nominal` one, or the `:conservative`,
   `:lower` or `:upper` edge of each quantity's band, as for [`collapse`](@ref)
@@ -60,9 +64,9 @@ whose value is not finite, is left out of the curve.
   three have one
 
 # Throws
-- `ArgumentError`: for a quantity with neither a reducer nor a limit, one with no limit, or a
-  label of its own, and no `equals`, or an `at` that fixes `solve_for` or `versus`. Also for
-  a solution in place of a study, which has no parameter to solve for
+- `ArgumentError`: for a quantity with neither a reducer nor a limit, or one with no limit, or
+  a label of its own, and no `equals`. Also for a steady solution in place of a study, which has
+  no parameter to solve for
 """
 function required(
     s::Sweep,
@@ -71,19 +75,17 @@ function required(
     versus=nothing,
     equals=nothing,
     at=Pair[],
+    over=Pair[],
     sigma=1.0,
     bound=:nominal,
 )
-    walk, fixed = _dimension(s, solve_for), _fixed(s, at)
-    against = isnothing(versus) ? walk : _dimension(s, versus)
-    isnothing(versus) || walk != against ||
+    s = _asked(s, at, over)
+    walk = _dimension(s, solve_for)
+    isnothing(versus) || _dimension(s, versus) != walk ||
         throw(ArgumentError("solve_for and versus are the same parameter"))
-    any(in(keys(fixed)), (walk, against)) &&
-        throw(ArgumentError("at fixes solve_for or versus, which the question leaves free"))
     specs, labels = _with_reducer.(Ref(s), quantities), _own_label.(quantities)
     _check_distinct(first.(specs))
-    starts = [I for I in CartesianIndices(s.solutions)
-              if I[walk] == 1 && all(I[d] == k for (d, k) in fixed)]
+    starts = [I for I in CartesianIndices(s.solutions) if I[walk] == 1]
     others(I) = Base.structdiff(_case(s, I), NamedTuple{(_column(solve_for),)})
     limits = _result_limit.(Ref(s), first.(specs), labels)
     rows = NamedTuple[(; others(I)..., quantity=_column(q),
@@ -94,6 +96,8 @@ function required(
                     versus, _pairs(at), bound, float(sigma))
 end
 
+required(sol::ODESolution, quantities...; kwargs...) =
+    required(_as_study(sol), quantities...; kwargs...)
 required(::NonlinearSolution, _...; _...) = throw(ArgumentError(
     "required needs a swept parameter to solve for: ask it of a sweep"))
 
@@ -210,12 +214,15 @@ end
     _heading(x, y, target) -> Symbol
 
 The side of the solved range a curve that misses `target` is heading to it on: the end at
-which carrying the last straight piece on would reach it soonest, or `:none`.
+which carrying the last straight piece on would reach it soonest, or `:none`. The two sides of
+a step, where an event changes a transient, are no piece to carry on.
 """
 function _heading(x, y, target)
-    length(x) > 1 || return :none
+    isempty(x) && return :none
+    before, after = findlast(!≈(last(x)), x), findfirst(!≈(first(x)), x)
+    isnothing(before) && return :none
     reach(a, b) = (target - y[a]) * (x[a] - x[b]) / (y[a] - y[b])
-    up, down = reach(lastindex(x), lastindex(x) - 1), -reach(1, 2)
+    up, down = reach(lastindex(x), before), -reach(1, after)
     ahead(distance) = isfinite(distance) && distance > 0
     ahead(up) && !(ahead(down) && down < up) && return :above
     return ahead(down) ? :below : :none
@@ -291,8 +298,10 @@ end
 
 function Base.show(io::IO, ::MIME"text/plain", a::Required)
     print(io, "Required ", _label(a.study, a.solve_for).text)
+    isnothing(a.study.over) || print(io, ", ", _over_text(a.study))
     isempty(a.at) || print(io, " at ", _describe(a.study, a.at))
     foreach(r -> print(io, "\n  ", _sentence(a, r)), a.rows)
+    _show_holes(io, a.study)
 end
 
 """

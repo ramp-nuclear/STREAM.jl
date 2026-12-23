@@ -132,6 +132,8 @@ interpolant between them can stray well past the tolerance: a draining pool's le
 
 # Returns
 `SciMLBase.ODESolution`. Access time-dependent results via `sol[ssys.component.variable, :]`.
+Its parameters are a copy taken at the end of the run. What follows a state machine, such as
+`sol[ssys.pk.reactivity]`, keeps its values when the machine is reset or runs again.
 """
 function solve_transient(
     ssys, op, t; solver=Rodas5P(), callbacks=nothing,
@@ -142,8 +144,25 @@ function solve_transient(
     init = isnothing(build_initializeprob) ? (;) : (; build_initializeprob)
     op = [op; _unset_arrays(ssys)]
     prob = ODEProblem(ssys, op, tspan; warn_initialize_determined=false, init...)
-    return solve(prob, solver; saveat=t, callback=callbacks, initializealg,
-                 merge(values(kwargs), _saved_steps(prob, t, kwargs))...)
+    return _frozen(solve(prob, solver; saveat=t, callback=callbacks, initializealg,
+                         merge(values(kwargs), _saved_steps(prob, t, kwargs))...))
+end
+
+"""
+    _frozen(sol::ODESolution) -> ODESolution
+
+`sol` with a copy of its parameters, a [`StateMachine`](@ref STREAM.Components.StateMachine)
+a callable one follows included.
+
+A solution computes an observed quantity, such as `sol[pk.reactivity]`, from its parameters
+each time it is indexed. The copy holds the machine as the run left it, so the values stay
+those of the run when the machine is reset or runs again.
+"""
+function _frozen(sol::SciMLBase.ODESolution)
+    # Copied together: a system with discrete variables holds its parameters in both.
+    p, discretes = deepcopy((sol.prob.p, sol.discretes))
+    sol = SciMLBase.@set sol.prob.p = p
+    return SciMLBase.@set sol.discretes = discretes
 end
 
 """

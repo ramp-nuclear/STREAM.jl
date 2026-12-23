@@ -1,11 +1,14 @@
 using Test
 using ModelingToolkit
+using ModelingToolkit: t_nounits as t, D_nounits as D
 using STREAM
 using STREAM.Assemblies
 using STREAM.Components
 using STREAM.Components: Channel  # explicit: Base.Channel also exists
 using STREAM.Studies
+using STREAM.Thresholds
 using STREAM.UQ: Uncertainty
+using OrdinaryDiffEq, SteadyStateDiffEq
 
 @isdefined(build_loop) || include("fixtures.jl")
 
@@ -37,7 +40,7 @@ const GAP = only(filter(p -> string(p) == "gap", parameters(LOOP)))
 
 # The steady coolant rise is Q/(ṁ cp), so the rise over the channel is close to linear in the
 # power and gives the answers below a value to be checked against.
-rise(sol) = (; rise=sol[LOOP.cell.ch.T_out] - 40.0, wall=sol[WALL])
+rise(sol) = (; rise=sol[LOOP.cell.ch.T_out] .- 40.0, wall=sol[WALL])
 
 # Four powers by two flows, every case solved.
 const STUDY = sweep(LOOP, Pair[], POWER => [1.0e4, 2.0e4, 3.0e4, 4.0e4], FLOW => [0.2, 0.3];
@@ -79,6 +82,80 @@ const RISE_LIMITED = table(required(STUDY, :rise; solve_for=POWER, versus=FLOW))
 # The rise at the outlet, as a result with a label of its own.
 const OUTLET = :rise => last => Label("Outlet rise", "K")
 
+# A plate at power whose rods drop at 2.1 s, saved every half second to 5 s.
+const TRIP = StateMachine((:NORMAL => :SCRAM, (m, sys, t) -> t - 2.1, "2.1 s"))
+const REACTOR, COLD = build_loop_pk(ReactivityController(
+    (state, _, _) -> state === :SCRAM ? -0.05 : 0.0; machine=TRIP))
+const AT_POWER = solve_steady(REACTOR, COLD; solver=DynamicSS(Rodas5P()))
+const FACE, MESH = REACTOR.rods.cac.T_wall_left, REACTOR.rods.fuel.T
+
+"""
+    scram(callbacks...; times=0.0:0.5:5.0) -> ODESolution
+
+The run of the plate from power through its trip, with any other `callbacks`.
+"""
+function scram(callbacks...; times=0.0:0.5:5.0)
+    Components.reset!(TRIP)
+    return solve_transient(REACTOR, AT_POWER, times;
+                           callbacks=CallbackSet(machine_callbacks(REACTOR, TRIP), callbacks...))
+end
+
+const SCRAM = scram()
+
+# A level that rises by 1 each second from 0, until an event at 2.5 s sets it to 0 and moves a
+# switch from 1 to 11. Saved each second to 4 s.
+@variables level(t) switched(t)
+@discretes switch(t)
+@mtkcompile tank = System(
+    [D(level) ~ 1, switched ~ switch * level], t, [level, switched], [switch];
+    discrete_events=[ModelingToolkit.SymbolicDiscreteCallback(
+        [2.5] => [level ~ 0.0, switch ~ Pre(switch) + 10]; discrete_parameters=[switch])])
+const EMPTIED = solve_transient(tank, [level => 0.0, switch => 1.0], 0.0:1.0:4.0)
+
+# The run stopped at 3 s.
+const CUT = scram(DiscreteCallback((u, t, integrator) -> t == 3.0, terminate!))
+
+"""
+    hot_trip() -> callbacks
+
+The callbacks that trip the plate when its outlet passes 21.4 °C, in place of at 2.1 s.
+"""
+function hot_trip()
+    timed = TRIP.transitions
+    TRIP.transitions = [(:NORMAL => :SCRAM, REACTOR.rods.cac.T_out > 21.4, "hot outlet")]
+    callbacks = machine_callbacks(REACTOR, TRIP)
+    TRIP.transitions = timed
+    return callbacks
+end
+
+const HEAD, OUTLET_T = REACTOR.pump.dP_pump, REACTOR.rods.cac.T_out
+
+"""
+    head_losses(heads; kwargs...) -> Sweep
+
+The plate at power under each of the pump's `heads`, each of which falls to 10 kPa at the start.
+The flow falls until the outlet trips the plate. `kwargs` go to `sweep`.
+"""
+head_losses(heads; kwargs...) =
+    sweep(REACTOR, COLD, HEAD => heads; times=0.0:0.25:3.0, solver=DynamicSS(Rodas5P()),
+          overrides=[HEAD => 1.0e4], callbacks=hot_trip(), machines=[TRIP],
+          output=sol -> (; face=sol[FACE], flow=sol[REACTOR.rods.cac.inlet.ṁ],
+                         trip=TRIP.t_state),
+          limits=[:face => at_most(125.79), :flow => at_least(1.515)], kwargs...)
+
+const LOSSES = head_losses([2.0e4, 4.0e4])
+
+# Runs with nothing changed at the start, so each stays at its steady state. The gap is not the
+# one the model declares.
+const HELD = sweep(LOOP, [GAP => 0.0028], POWER => [1.0e4, 3.0e4]; times=0.0:1.0:2.0,
+                   output=rise)
+
+# The run at 40 kPa stops at 1 s.
+const PARTED = head_losses([2.0e4, 4.0e4]; overrides=Pair[],
+                           callbacks=DiscreteCallback(
+                               (u, t, integrator) -> t >= 1.0 && integrator.ps[HEAD] > 3.0e4,
+                               terminate!))
+
 """
     required_along(y; limit=at_least(1.0)) -> NamedTuple
 
@@ -113,7 +190,8 @@ end
     printed = sprint(show, MIME"text/plain"(), collapse(HOT, WALL => maximum; versus=POWER,
                                                         at=[FLOW => 0.1]))
     @test printed == "Collapsed of cell.ch.T_wall_left at pump.ṁ0 = 0.1: 1 rows, " *
-                     "1 cases with no result left out"
+                     "1 cases with no result left out\n" *
+                     "  no result at cell.fuel.power = 40000, pump.ṁ0 = 0.1: too hot"
 end
 
 @testset "a quantity given as a function is read from each case's solution" begin
@@ -216,6 +294,57 @@ end
      () -> collapse(ALONE, WALL => maximum; versus=POWER)),
     ("requiring of a solution", "needs a swept parameter",
      () -> required(ALONE, WALL => maximum; solve_for=POWER, equals=90.0)),
+    ("requiring of a transient with no value to meet", "pass equals",
+     () -> required(SCRAM, FACE => maximum; solve_for=:time)),
+    ("a time of a transient that was not saved", "its values are",
+     () -> profile(SCRAM, FACE; at=:time => 0.1)),
+    ("at no value of a parameter", "at names no value of cell.fuel.power",
+     () -> profile(STUDY, :wall; at=POWER => Float64[])),
+    ("at one parameter given twice", "at names a parameter twice",
+     () -> profile(STUDY, :wall; at=[POWER => 1.0e4, POWER => 2.0e4])),
+    ("over one parameter given twice", "over names a parameter twice",
+     () -> profile(STUDY, :wall; over=[FLOW => maximum, FLOW => minimum])),
+    ("versus a parameter the answer is taken over",
+     "taken over Flow, so it cannot also be versus or solve_for",
+     () -> collapse(STUDY, :rise; versus=FLOW, over=FLOW => maximum)),
+    ("for a parameter the answer is taken over",
+     "taken over Time, so it cannot also be versus or solve_for",
+     () -> required(SCRAM, FACE => maximum; solve_for=:time, equals=90.0,
+                    over=:time => maximum)),
+    ("a run solved with save_idxs", "solve it without",
+     () -> profile(solve_transient(REACTOR, AT_POWER, 0.0:1.0; save_idxs=[MESH[1, 1]]), FACE)),
+    ("overriding a variable", "not parameters of",
+     () -> head_losses([2.0e4]; overrides=[OUTLET_T => 20.0])),
+    ("callbacks without times", "pass times",
+     () -> sweep(REACTOR, COLD; callbacks=hot_trip())),
+    ("callbacks inside transient", "callbacks go to sweep itself",
+     () -> head_losses([2.0e4]; transient=(; callbacks=hot_trip()))),
+    ("the solver's own callback beside times", "callbacks go to sweep itself",
+     () -> head_losses([2.0e4]; callback=hot_trip())),
+    ("other times to save inside transient", "every run is saved at times",
+     () -> head_losses([2.0e4]; transient=(; saveat=1.5))),
+    ("leaving out the start inside transient", "every run is saved at times",
+     () -> head_losses([2.0e4]; transient=(; save_start=false))),
+    ("other times to save beside times", "every run is saved at times",
+     () -> head_losses([2.0e4]; saveat=1.5)),
+    ("a keyword of the runs beside times", "put it in transient=(; tstops=...)",
+     () -> head_losses([2.0e4]; tstops=[0.1])),
+    ("a solver of transients beside times", "put it in transient=(; solver=...)",
+     () -> head_losses([2.0e4]; solver=Rodas5P())),
+    ("a time of the steady state beside times", "t does not go with times",
+     () -> head_losses([2.0e4]; t=1.0)),
+    ("one time", "a start and an end", () -> head_losses([2.0e4]; times=[0.0])),
+    ("one time given twice", "a start and an end", () -> head_losses([2.0e4]; times=[0.0, 0.0])),
+    ("the machine of the rods left out", "pk.rho_c_fn follows a StateMachine that machines",
+     () -> head_losses([2.0e4]; machines=())),
+    ("two limits on one quantity", "a quantity takes one limit",
+     () -> sweep(LOOP, Pair[]; output=rise, limits=[:rise => at_least(2.0), :rise => at_most(5.0)])),
+    ("an uncertainty of a run with a trip", "sample a TransientUQ with monte_carlo",
+     () -> head_losses([2.0e4]; uncertainties=[HEAD => Uncertainty(; systematic_relative=0.1)])),
+    ("an output of a transient with no axis of time", "along its last axis",
+     () -> head_losses([2.0e4]; output=sol -> (; face=sol[FACE, 1]))),
+    ("a limit's reducer over time for a quantity with no limit", "write time => minimum",
+     () -> profile(SCRAM, FACE; over=:time)),
     ("sweeping a variable", "is not a parameter",
      () -> sweep(LOOP, Pair[], LOOP.cell.ch.T_out => [1.0])),
 )
@@ -228,6 +357,16 @@ end
     rows = table(profile(STUDY, WALL, :wall; at=[POWER => 3.0e4, FLOW => 0.2]))
     @test length(rows) == 8
     @test [r.value for r in rows] ≈ [ALONE[WALL]; ALONE[WALL]] rtol = 1e-8
+end
+
+@testset "an answer at several values of a parameter holds those cases" begin
+    rows = table(collapse(STUDY, :rise; versus=POWER, at=[POWER => [4.0e4, 1.0e4], FLOW => 0.2]))
+    @test [r.cell_fuel_power for r in rows] == [1.0e4, 4.0e4]
+end
+
+@testset "printing an answer at several values of a parameter lists them" begin
+    answer = profile(STUDY, :wall; at=POWER => [1.0e4, 4.0e4])
+    @test occursin("at Power = 10 kW, 40 kW:", sprint(show, MIME"text/plain"(), answer))
 end
 
 @testset "a profile numbers its cells when no positions are given" begin
@@ -313,6 +452,411 @@ end
     @test_throws ArgumentError field(STUDY, LOOP.cell.fuel; at=[POWER => 2.0e4])
 end
 
+# A transient solution.
+
+@testset "a transient's case at a saved time holds the values saved then" begin
+    rows = table(profile(SCRAM, FACE; at=:time => 1.5))
+    @test [r.value for r in rows] == SCRAM[FACE, findfirst(==(1.5), SCRAM.t)]
+end
+
+@testset "a transient's case at the time of an event holds the values after it" begin
+    kicked = scram(DiscreteCallback((u, t, integrator) -> t == 1.5,
+                                    integrator -> integrator[MESH[1, 1]] += 5.0))
+    before = SCRAM[MESH[1, 1], findfirst(==(1.5), SCRAM.t)]
+    after = first(table(field(kicked, REACTOR.rods.fuel; at=:time => 1.5)))
+    @test after.value ≈ before + 5.0 rtol = 1e-6
+end
+
+@testset "a transient has a case for each state it saved, the one before an event included" begin
+    rows = table(collapse(EMPTIED, level => identity; versus=:time))
+    @test [r.value for r in rows] == EMPTIED[level]
+    @test [r.time for r in rows] == [0.0, 1.0, 2.0, prevfloat(2.5), 2.5, 3.0, 4.0]
+end
+
+@testset "a transient's case at an event of a discrete variable holds the values after it" begin
+    @test only(table(profile(EMPTIED, level; at=:time => 2.5))).value == 0.0
+end
+
+@testset "a transient's case has the values its discrete variables had then" begin
+    rows = table(collapse(EMPTIED, switch => identity, switched => identity; versus=:time))
+    levels, switches = EMPTIED[level], [1, 1, 1, 1, 11, 11, 11]
+    @test [r.value for r in rows if r.quantity === :switch] == switches
+    @test [r.value for r in rows if r.quantity === :switched] ≈ switches .* levels
+end
+
+@testset "a transient starts from the state after an event at its start" begin
+    filled = DiscreteCallback((u, t, integrator) -> false, terminate!;
+                              initialize=(_, u, t, integrator) -> integrator[level] = 5.0)
+    run = solve_transient(tank, [level => 0.0, switch => 1.0], 0.0:1.0; callbacks=filled)
+    rows = table(collapse(run, level => identity; versus=:time))
+    @test [r.value for r in rows] ≈ [5.0, 6.0]
+end
+
+@testset "the end of a run that stopped early is a case with no result" begin
+    @test collapse(CUT, FACE => maximum; versus=:time).missed == [(; time=5.0)]
+end
+
+@testset "a case past where a run stopped says when and why it stopped" begin
+    @test_throws "nothing was saved past 3 s, and the run returned Terminated" field(
+        CUT, REACTOR.rods.fuel; at=:time => 5.0)
+end
+
+@testset "an answer about a transient does not change when its state machine is reset" begin
+    run = scram()
+    Components.reset!(TRIP)
+    rows = table(collapse(run, REACTOR.pk.reactivity => identity; versus=:time))
+    @test [r.value for r in rows] == [r.time < 2.1 ? 0.0 : -0.05 for r in rows]
+end
+
+@testset "a function of the solution is given a transient one time at a time" begin
+    heat_ratio(sol) = threshold_analysis(sol, REACTOR.rods.cac; chf=chfr(q_CHF_mirshak)).chf
+    rows = table(profile(SCRAM, heat_ratio; at=:time => 1.5))
+    @test [r.value for r in rows] == heat_ratio(SCRAM)[:, findfirst(==(1.5), SCRAM.t)]
+end
+
+@testset "required finds $what" for (what, value, times) in (
+    ("the times a transient passes a value, at an event too", 1.5, [1.5, 2.5, 4.0]),
+    ("a time between the last one saved before an event and the event", 2.3, [2.3, 2.5]),
+    ("no time for a value above the one before an event", 2.6, Float64[]),
+)
+    met = only(table(required(EMPTIED, level => identity; solve_for=:time, equals=value)))
+    @test met.crossings ≈ times
+end
+
+@testset "a run that stopped goes on heading to the value it was heading to" begin
+    cut = solve_transient(tank, [level => 0.0, switch => 1.0], 0.0:1.0:4.0;
+                          callbacks=DiscreteCallback((u, t, _) -> t == 2.0, terminate!))
+    met = only(table(required(cut, level => identity; solve_for=:time, equals=3.0)))
+    @test met.beyond === :above
+end
+
+# Answers taken over a parameter.
+
+# Two cells over a 2 by 3 grid: the first rises with both parameters, the second falls.
+const GRID = given_sweep((a, b) -> (; y=[a * b, 10 - a * b]), :a => 1:2, :b => 1:3)
+
+# The same with no result at a = 1 and b = 2.
+const PATCHY = given_sweep((a, b) -> (a, b) == (1, 2) ? "left out" : (; y=[a * b, 10 - a * b]),
+                           :a => 1:2, :b => 1:3)
+
+@testset "an answer taken over a parameter reduces each cell's values along it: $name" for
+    (name, over, values) in (
+    ("maximum", :b => maximum, [6.0, 8.0]),
+    ("last", :b => last, [6.0, 4.0]),
+)
+    rows = table(profile(GRID, :y; at=:a => 2, over))
+    @test [r.value for r in rows] == values
+end
+
+@testset "an answer is taken over several parameters in turn" begin
+    rows = table(profile(GRID, :y; over=[:b => maximum, :a => minimum]))
+    @test [r.value for r in rows] == [3.0, 8.0]
+end
+
+@testset "a collapse taken over a parameter reduces along it before along the cells" begin
+    rows = table(collapse(GRID, :y => minimum; versus=:a, over=:b => maximum))
+    @test [r.value for r in rows] == [3.0, 6.0]
+end
+
+@testset "a case taken over one with no result has none" begin
+    answer = collapse(PATCHY, :y => maximum; versus=:a, over=:b => maximum)
+    @test answer.missed == [(; a=1.0)]
+    @test [r.a for r in table(answer)] == [2.0]
+end
+
+@testset "printing $what gives the reason of a case with no result" for (what, answer, reason) in (
+    ("a profile", profile(PATCHY, :y), "no result at a = 1, b = 2: left out"),
+    ("a curve", collapse(CUT, FACE => maximum; versus=:time),
+     "no result at Time = 5 s: nothing was saved past 3 s, and the run returned Terminated"),
+    ("a requirement", required(PATCHY, :y => maximum; solve_for=:b, equals=9.5),
+     "no result at a = 1, b = 2: left out"),
+    ("a curve taken over a parameter",
+     collapse(PATCHY, :y => maximum; versus=:a, over=:b => maximum),
+     "no result at a = 1: there is none at 1 of the 3 values of b, the first at 2: left out"),
+    ("a requirement taken over a parameter",
+     required(PATCHY, :y => maximum; solve_for=:a, equals=7.0, over=:b => maximum),
+     "no result at a = 1: there is none at 1 of the 3 values of b, the first at 2: left out"),
+)
+    @test occursin(reason, sprint(show, MIME"text/plain"(), answer))
+end
+
+@testset "an answer at the cases that have a result gives no reason" begin
+    @test !occursin("no result", sprint(show, MIME"text/plain"(),
+                                        profile(PATCHY, :y; at=:a => 2)))
+end
+
+@testset "a variable of a steady sweep is taken over a swept parameter, in its order" begin
+    rows = table(profile(STUDY, WALL; at=FLOW => 0.2, over=POWER => values -> values[2]))
+    @test [r.value for r in rows] == STUDY.solutions[2, 1][WALL]
+end
+
+@testset "an answer is taken over the values at selects" begin
+    rows = table(profile(EMPTIED, level; at=:time => [0.0, 1.0, 4.0], over=:time => maximum))
+    @test only(rows).value == last(EMPTIED[level])
+end
+
+@testset "the value required over a parameter is the one its worst value requires" begin
+    worst = only(table(required(STUDY, :rise; solve_for=POWER, over=FLOW => maximum)))
+    @test worst.value == minimum(r.value for r in RISE_LIMITED)
+end
+
+@testset "the band of a quantity taken over a parameter carries its uncertainty" begin
+    r = only(table(collapse(BANDED, :rise; versus=FLOW, over=POWER => maximum)))
+    @test r.upper / r.nominal ≈ 1.1 rtol = 5e-3
+end
+
+@testset "a transient taken over its time has the highest value each cell was saved at" begin
+    rows = table(profile(SCRAM, FACE; over=:time => maximum))
+    @test [r.value for r in rows] == maximum(stack(SCRAM[FACE]); dims=2)[:]
+end
+
+@testset "a run that stopped early has no value over its whole time" begin
+    answer = profile(CUT, FACE; over=:time => maximum)
+    @test isempty(table(answer))
+    @test answer.missed == [(;)]
+end
+
+@testset "a field taken over time has the highest value each cell was saved at" begin
+    rows = table(field(SCRAM, REACTOR.rods.fuel; over=:time => maximum))
+    @test [r.value for r in rows] == maximum(stack(vec.(SCRAM[MESH])); dims=2)[:]
+end
+
+@testset "a field over cases in which the solid's dimensions differ is an error" begin
+    thickness = only(filter(p -> string(p) == "thickness", parameters(LOOP)))
+    thick = sweep(LOOP, Pair[], thickness => [0.00127, 0.0020])
+    @test_throws "dimensions change" field(thick, LOOP.cell.fuel; over=thickness => maximum)
+end
+
+@testset "a parameter alone in over takes the reducer of each quantity's limit" begin
+    study = given_sweep((a, b) -> (; high=a * b, low=a * b), :a => 1:2, :b => 1:3;
+                        limits=[:high => at_most(5.0), :low => at_least(2.0)])
+    rows = table(collapse(study, :high, :low; versus=:a, over=:b))
+    @test [r.value for r in rows] == [3.0, 1.0, 6.0, 2.0]
+end
+
+@testset "cases on either side of a solved one print apart where at leaves it out" begin
+    study = given_sweep((a, b) -> b == 3 ? (; y=b) : "left out", :a => [1], :b => 1:5)
+    @test endswith(sprint(show, MIME"text/plain"(), profile(study, :y; at=:b => [1, 2, 4, 5])),
+                   "\n  no result at a = 1, b = 1 to 2: left out" *
+                   "\n  no result at a = 1, b = 4 to 5: left out")
+end
+
+@testset "cases side by side with one reason print as one line" begin
+    study = given_sweep((a, b) -> b > a ? "left out" : (; y=b), :a => 1:2, :b => 1:4)
+    @test endswith(sprint(show, MIME"text/plain"(), study),
+                   "\n  no result at a = 1, b = 2 to 4: left out" *
+                   "\n  no result at a = 2, b = 3 to 4: left out")
+end
+
+# A sweep of transients.
+
+"""
+    run_alone(head) -> (sol, t_trip)
+
+One of the runs of `LOSSES`, solved on its own, and the time it tripped.
+"""
+function run_alone(head)
+    Components.reset!(TRIP)
+    steady = solve_steady(REACTOR, [COLD; HEAD => head]; solver=DynamicSS(Rodas5P()))
+    sol = solve_transient(REACTOR, steady, 0.0:0.25:3.0; overrides=[HEAD => 1.0e4],
+                          callbacks=hot_trip())
+    return sol, TRIP.t_state
+end
+
+@testset "a sweep of transients has the swept parameters, then time" begin
+    @test size(LOSSES.solutions) == (2, 13)
+    @test last(LOSSES.levels) == 0.0:0.25:3.0
+end
+
+@testset "a transient of nothing swept is a study of its time" begin
+    run = sweep(LOOP, Pair[]; times=0.0:1.0:2.0)
+    @test size(run.solutions) == (3,)
+end
+
+@testset "a transient starts from the steady state of its own case" begin
+    steady = solve_steady(LOOP, [GAP => 0.0028, POWER => 3.0e4])
+    start = HELD.solutions[2, 1]
+    @test start[unknowns(LOOP)] ≈ steady[unknowns(LOOP)] rtol = 1e-9
+end
+
+@testset "a transient starts from the steady state at the first of its times" begin
+    warming(time) = 100.0 + 10.0 * time
+    heated = build_loop(; n=2, T_wall=warming)
+    op = [heated.T_wall_callable => warming]
+    run = sweep(heated, op; times=[2.0, 3.0])
+    steady = solve_steady(heated, op; t=2.0)
+    @test first(run.solutions)[heated.ch.T] ≈ steady[heated.ch.T] rtol = 1e-9
+end
+
+@testset "$what holds through every transient" for (what, quantity, values) in (
+    ("the swept value", POWER, [1.0e4, 3.0e4]),
+    ("a design knob of the operating point", GAP, [0.0028, 0.0028]),
+)
+    @test [case.ps[quantity] for case in HELD.solutions] == repeat(values, 1, 3)
+end
+
+@testset "a transient with nothing changed stays at its steady state" begin
+    walls = [case[WALL] for case in HELD.solutions]
+    @test all(walls[:, end] .≈ walls[:, 1])
+end
+
+@testset "an override of the swept parameter leaves its value to the steady state" begin
+    flows = [case[REACTOR.rods.cac.inlet.ṁ] for case in LOSSES.solutions]
+    @test flows[2, 1] / flows[1, 1] ≈ 2.0 rtol = 0.02
+    @test flows[2, end] ≈ flows[1, end] rtol = 0.02
+end
+
+@testset "a transient of a sweep is the one solved alone, trip included, at $head Pa" for
+    (k, head) in enumerate([2.0e4, 4.0e4])
+    sol, t_trip = run_alone(head)
+    @test LOSSES.outputs[k, 1].trip == t_trip
+    at = [findlast(==(time), sol.t) for time in 0.0:0.25:3.0]
+    @test [case[FACE] for case in LOSSES.solutions[k, :]] ≈ sol[FACE][at] rtol = 1e-10
+end
+
+@testset "each transient trips at its own time" begin
+    trips = [o.trip for o in LOSSES.outputs[:, 1]]
+    @test 1.0 < trips[1] < trips[2] - 0.5
+end
+
+@testset "an output of a transient is its part at each time" begin
+    @test all(o.face == case[FACE] for (o, case) in zip(LOSSES.outputs, LOSSES.solutions))
+end
+
+@testset "a number an output gives for a transient is the same at every time" begin
+    @test allequal(o.trip for o in LOSSES.outputs[2, :])
+end
+
+@testset "a transient's case at the time of an event holds the state after it" begin
+    kick = DiscreteCallback((u, t, integrator) -> t == 1.0,
+                            integrator -> integrator[MESH[1, 1]] += 5.0)
+    run(; kwargs...) = sweep(REACTOR, COLD; times=0.0:0.5:1.0, solver=DynamicSS(Rodas5P()),
+                             kwargs...).solutions[3][MESH[1, 1]]
+    @test run(; callbacks=kick, machines=[TRIP]) ≈ run() + 5.0 rtol = 1e-6
+end
+
+@testset "one machine and one override need no list around them" begin
+    study = head_losses([2.0e4]; machines=TRIP, overrides=HEAD => 1.0e4)
+    @test [o.face for o in study.outputs[1, :]] == [o.face for o in LOSSES.outputs[1, :]]
+end
+
+@testset "the machine of a flapper left out of machines is an error that names the flapper" begin
+    parts = [Pump(1.0e4; name=:pump), HeatExchanger(20.0; name=:hx),
+             Flapper(; machine=StateMachine(; initial_state=:CLOSED), name=:flapper)]
+    @named loop = assembly([inseries(parts..., first(parts)), parts[1].inlet.p ~ 1.0e5], parts...)
+    @test_throws "flapper.xi_fn follows a StateMachine" sweep(
+        mtkcompile(loop), Pair[]; times=0.0:1.0, callbacks=CallbackSet())
+end
+
+@testset "a time inside a run that was not saved is an error that names it" begin
+    # It drops the next time to save, 2 s.
+    lost = DiscreteCallback((u, t, integrator) -> t == 1.0,
+                            integrator -> pop!(integrator.opts.saveat);
+                            save_positions=(false, false))
+    @test_throws "did not save its state at 2.0 s" sweep(LOOP, Pair[]; times=0.0:1.0:3.0,
+                                                         callbacks=lost)
+end
+
+@testset "a transient whose $what fails is a hole at every time" for (what, kwargs, reason) in (
+    ("steady state", (; maxiters=1, solver=nothing), "the steady solve returned MaxIters"),
+    ("check", (; check=_ -> "turned down"), "turned down"),
+    ("run", (; transient=(; maxiters=1,
+                          verbose=DEVerbosity(; max_iters=SciMLLogging.Silent()))),
+     "the run saved nothing past its start and returned MaxIters"),
+)
+    missed = holes(head_losses([2.0e4]; kwargs...))
+    @test [h.time for h in missed] == 0.0:0.25:3.0
+    @test all(h -> h.reason == reason, missed)
+end
+
+@testset "a transient that throws leaves the others their results" begin
+    broken = DiscreteCallback((u, t, integrator) -> integrator.ps[HEAD] > 3.0e4,
+                              _ -> error("broken"))
+    study = head_losses([2.0e4, 4.0e4]; overrides=Pair[], callbacks=broken)
+    @test unique((h.pump_dP_pump, h.reason) for h in holes(study)) == [(4.0e4, "broken")]
+    @test length(holes(study)) == 13
+end
+
+@testset "a transient that stops early has no result past its last time" begin
+    @test [(h.pump_dP_pump, h.time) for h in holes(PARTED)] == [(4.0e4, t) for t in 1.25:0.25:3.0]
+end
+
+@testset "an answer over the time of a transient that stopped early has none" begin
+    @test collapse(PARTED, :face; versus=HEAD, over=:time).missed == [(; pump_dP_pump=4.0e4)]
+end
+
+@testset "the merged halves of a sweep of transients give the answers of the whole" begin
+    merged = merge(head_losses([2.0e4]), head_losses([4.0e4]))
+    ask(study) = table(profile(study, :face))
+    @test ask(merged) == ask(LOSSES)
+end
+
+@testset "the value required over time is the one the worst time requires" begin
+    peak(k) = maximum(maximum(o.face) for o in LOSSES.outputs[k, :])
+    met = only(table(required(LOSSES, :face; solve_for=HEAD, over=:time => maximum)))
+    @test met.value ≈ 2.0e4 + 2.0e4 * (125.79 - peak(1)) / (peak(2) - peak(1))
+end
+
+@testset "required over time alone takes each quantity at its own worst time" begin
+    worst = required(LOSSES, :face, :flow; solve_for=HEAD, over=:time)
+    highest = required(LOSSES, :face; solve_for=HEAD, over=:time => maximum)
+    lowest = required(LOSSES, :flow; solve_for=HEAD, over=:time => minimum)
+    @test table(worst) == [table(highest); table(lowest)]
+end
+
+@testset "binding over time keeps the limit first met at any time" begin
+    worst = required(LOSSES, :face, :flow; solve_for=HEAD, over=:time)
+    # More head is safer for both, so the highest head required binds.
+    @test only(table(binding(worst))).value == maximum(r.value for r in table(worst))
+end
+
+@testset "a label given to time replaces its own" begin
+    run = sweep(LOOP, Pair[]; times=0.0:1.0:2.0, labels=[:time => Label("Time", "ms", 1e3)])
+    @test occursin("Time from 0 to 2000 ms",
+                   sprint(show, MIME"text/plain"(), profile(run, WALL; over=:time => maximum)))
+end
+
+# The rise over the channel carries the power's 10% at every time of a run at rest.
+const BANDED_RUN = sweep(LOOP, Pair[], POWER => [1.0e4, 2.0e4]; times=0.0:1.0:2.0, output=rise,
+                         limits=[:rise => at_most(12.0)],
+                         uncertainties=[POWER => Uncertainty(; systematic_relative=0.1)])
+
+@testset "the band of a transient carries the uncertainty of the power at every time" begin
+    rows = table(collapse(BANDED_RUN, :rise; versus=:time))
+    @test length(rows) == 6
+    @test all(r -> isapprox(r.upper / r.nominal, 1.1; rtol=5e-3), rows)
+end
+
+@testset "the band of a transient has a value for each cell" begin
+    @test all(o -> length(o.wall.sys) == 4, BANDED_RUN.outputs)
+end
+
+"""
+    flow_loss(powers; kwargs...) -> Sweep
+
+The plate at each of `powers` when its flow halves at the start. `kwargs` go to `sweep`.
+"""
+flow_loss(powers; kwargs...) =
+    sweep(LOOP, Pair[], POWER => powers; times=0.0:1.0:3.0, overrides=[FLOW => 0.15],
+          output=rise, kwargs...)
+
+const POWER_BAND = [POWER => Uncertainty(; systematic_relative=0.1)]
+
+@testset "the band of a transient that moves is the one solving it again gives" begin
+    band = stack(o.wall.sys for o in flow_loss([2.0e4]; uncertainties=POWER_BAND).outputs)
+    again = flow_loss([1.98e4, 2.02e4]; transient=(; reltol=1e-9, abstol=1e-9))
+    low, high = (stack(o.wall for o in again.outputs[k, :]) for k in 1:2)
+    # 10% of the power is five times the 400 W between the two.
+    @test band[:, 1, :] ≈ 5 .* (high .- low) rtol = 1e-4
+end
+
+@testset "the band of a transient is taken around the run its transient settings give" begin
+    study = flow_loss([2.0e4]; uncertainties=POWER_BAND,
+                      transient=(; solver=FBDF(), reltol=1e-2, abstol=1e-2))
+    @test [o.wall.nominal for o in study.outputs] ≈ [case[WALL] for case in study.solutions] rtol =
+        1e-8
+end
+
 # required, on the plate.
 
 @testset "required finds the value at which the limit is met" begin
@@ -342,9 +886,15 @@ end
     @test [r.value for r in other] ≈ [r.value for r in RISE_LIMITED] .* 1.5 rtol = 0.02
 end
 
-@testset "at may not fix the parameter versus names" begin
-    @test_throws ArgumentError required(STUDY, :rise; solve_for=POWER, versus=FLOW,
-                                        at=[FLOW => 0.2])
+@testset "at leaves required the values of versus it names" begin
+    rows = table(required(STUDY, :rise; solve_for=POWER, versus=FLOW, at=FLOW => [0.3]))
+    @test rows == [last(RISE_LIMITED)]
+end
+
+@testset "at leaves the curve of required the values of solve_for it names" begin
+    met = only(table(required(GRID, :y => first; solve_for=:b, equals=3.0,
+                              at=[:a => 1, :b => [1, 2]])))
+    @test (met.from, met.to, met.beyond) == (1.0, 2.0, :above)
 end
 
 @testset "a curve below a limit it never meets is safe everywhere, heading to it above" begin
