@@ -31,6 +31,10 @@ An operating point is ModelingToolkit's single map over both unknowns and parame
 - `abstol`: absolute tolerance (default 1e-8)
 - `reltol`: relative tolerance (default 1e-6)
 
+A solution with a channel temperature outside its coolant's
+[`validity`](@ref STREAM.Substances.validity) is returned with a warning naming the one farthest
+outside. [`Thresholds.domain_report`](@ref STREAM.Thresholds.domain_report) lists them all.
+
 # Returns
 A steady-state solution. Index it with the variables of `ssys`, `sol[ssys.component.variable]`,
 and start a transient from it with `solve_transient(ssys, sol, times)`.
@@ -50,7 +54,25 @@ function solve_steady(ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, relto
         mass_matrix=ModelingToolkit.calculate_massmatrix(ssys), sys=steady,
     )
     prob = SteadyStateProblem(f, residual.u0, residual.p)
-    return solve(prob, solver; abstol, reltol, _dynamic_kwargs(solver, abstol)...)
+    sol = solve(prob, solver; abstol, reltol, _dynamic_kwargs(solver, abstol)...)
+    _warn_outside_validity(sol, ssys)
+    return sol
+end
+
+"""
+    _warn_outside_validity(sol, ssys)
+
+Warn when `sol` holds a temperature outside the validity of its channel's coolant, naming the
+one farthest outside.
+"""
+function _warn_outside_validity(sol, ssys)
+    rows = Thresholds.domain_report(sol, ssys)
+    isempty(rows) && return
+    (; site, variable, cell, value, validity) =
+        argmax(row -> Thresholds._excursion(row.validity, row.value), rows)
+    @warn "$site.$variable[$cell] = $(round(value; sigdigits=5)) °C is outside the " *
+          "$(first(validity)) to $(last(validity)) °C its coolant's properties hold over. " *
+          "Thresholds.domain_report lists all $(length(rows)) such temperatures"
 end
 
 """

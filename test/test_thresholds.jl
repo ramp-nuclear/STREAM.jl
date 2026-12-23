@@ -521,6 +521,51 @@ end
     @test occursin("chf", err.msg)
 end
 
+@testset "domain_report lists the temperatures outside the coolant's validity" begin
+    cool = build_loop(; n=5)
+    @test isempty(domain_report(solve_steady(cool), cool))
+
+    hot = build_loop(; n=5, T_wall=500.0)
+    warning = r"ch\.T_wall_outer\[\d\] = 500\.0 °C is outside the 0\.1 to 350\.0 °C"
+    sol = @test_logs (:warn, warning) solve_steady(hot)
+    rows = domain_report(sol, hot)
+    @test rows == domain_report(sol, hot.ch)
+    @test getproperty.(rows, :variable) == fill(:T_wall_outer, 5)
+    @test getproperty.(rows, :cell) == 1:5
+    @test getproperty.(rows, :value) ≈ fill(500.0, 5)
+    @test all(row -> row.site == :ch && isnothing(row.time), rows)
+    @test all(row -> row.validity == Substances.validity(H2O), rows)
+
+    @testset "a transient gives the first saved time outside, and the farthest value" begin
+        wall(t) = 300.0 + 400.0 * t * (1 - t)
+        ramp = build_loop(; n=5, T_wall=wall)
+        op = [ramp.T_wall_callable => wall]
+        run = solve_transient(ramp, solve_steady(ramp, op), 0.0:0.25:1.0; overrides=op)
+        rows = domain_report(run, ramp)
+        @test getproperty.(rows, :time) == fill(0.25, 5)
+        @test getproperty.(rows, :value) ≈ fill(400.0, 5)
+    end
+
+    @testset "below the range, the coolant temperature is listed with the wall" begin
+        cold = build_loop(; n=5, T_inlet=-5.0, T_wall=-5.0)
+        rows = domain_report((@test_logs (:warn,) solve_steady(cold)), cold)
+        @test getproperty.(rows, :variable) == [fill(:T, 5); fill(:T_wall_outer, 5)]
+        @test getproperty.(rows, :value) ≈ fill(-5.0, 10)
+    end
+end
+
+@testset "domain_report passes over $what" for (what, kwargs) in (
+    "a coolant with no validity" => (; liquid=Liquid(; ρ=1000.0, cₚ=4180.0, μ=1.0e-3, κ=0.6)),
+    "a wall temperature the model does not hold" => (;),
+)
+    @named pump = Pump(3.0e4)
+    @named bc = HeatExchanger(20.0)
+    @named chf = ChannelHeatFlux(; n=4, geometry=Duct(0.6, Circular(0.01)), kwargs...)
+    conns = [inseries(pump, bc, chf, pump), pump.inlet.p ~ 1.0e5, chf.q_outer .~ 1.0e4]
+    @mtkcompile ssys = assembly(conns, pump, bc, chf)
+    @test isempty(domain_report(solve_steady(ssys), ssys))
+end
+
 @testset "chfr helper" begin
     pipe = Duct(0.6, Rectangular(0.0671, 0.0024))
     n = 3

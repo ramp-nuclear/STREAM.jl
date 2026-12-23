@@ -3,7 +3,7 @@
 
 Supertype for coolants. A concrete liquid implements the nine three-argument methods
 listed in `LIQUID_PROPERTIES`, each taking `(liquid, T, p)` with `T` in Celsius
-and `p` in Pa.
+and `p` in Pa, and may declare the temperatures its fits hold over with [`validity`](@ref).
 
 The correlations are plain arithmetic, so MTK traces straight through them and a component
 ends up with the property expression written out in its equations. Nothing is
@@ -56,6 +56,10 @@ Each has a two-argument form. For the eight temperature-driven properties it rea
 the single argument is the pressure, `sat_temperature(liquid, p)`, since that is the
 variable it actually depends on.
 
+The two-argument form holds a property at the edge of the liquid's [`validity`](@ref):
+`density(H2O, 600.0) == density(H2O, 350.0)`. The three-argument form is the fit as
+published, at any temperature.
+
 Components call the two-argument form. Passing a local pressure instead would make every
 property expression depend on that pressure symbol, coupling the Jacobian for correlations
 that ignore pressure anyway. A coolant with genuinely pressure-dependent properties wants
@@ -71,6 +75,8 @@ density(l::MoltenSalt, T) = density(l, T, 2.0e5)   # this pressure, not ATM
 ```
 
 Only the properties you override change; the rest keep falling back to the generated method.
+Such a method is then the whole two-argument form of that property, so the hold at the edge of
+the validity does not apply to it.
 
 Each alias below names the same function, so `ρ === density` and either spelling
 dispatches identically.
@@ -96,9 +102,43 @@ const hfg = latent_heat
 const β = thermal_expansion
 const Tsat = sat_temperature
 
+"""
+    validity(liquid) -> (T_min, T_max) or nothing
+
+The temperatures [°C] the property fits of `liquid` hold over, or `nothing` for a liquid that
+declares none, such as a [`Liquid`](@ref) of fixed values.
+
+The two-argument property forms hold their value at the nearer edge for a temperature outside
+it, and [`Thresholds.domain_report`](@ref STREAM.Thresholds.domain_report) lists the
+temperatures of a solution that lie outside it. A new coolant declares its own with one method,
+`Substances.validity(::MoltenSalt) = (460.0, 700.0)`.
+
+# Examples
+```jldoctest
+julia> Substances.validity(H2O)
+(0.1, 350.0)
+
+julia> ρ(H2O, 600.0) == ρ(H2O, 350.0)
+true
+
+julia> isnothing(Substances.validity(Substances.Liquid()))
+true
+```
+"""
+validity(::AbstractLiquid) = nothing
+
+"""
+    _held(limits, T)
+
+`T` moved to the nearer of the two `limits` when it lies outside them, and `T` itself when
+`limits` is `nothing`.
+"""
+_held(::Nothing, T) = T
+_held((T_min, T_max)::Tuple, T) = min(max(T, T_min), T_max)
+
 for f in LIQUID_PROPERTIES
     f === :sat_temperature && continue
-    @eval $f(liquid::AbstractLiquid, T) = $f(liquid, T, ATM)
+    @eval $f(liquid::AbstractLiquid, T) = $f(liquid, _held(validity(liquid), T), ATM)
 end
 
 # Saturation temperature is driven by pressure, so its short form takes the pressure.
@@ -113,7 +153,8 @@ Fixed property values, held as an `AbstractLiquid` so it can be passed anywhere 
 is.
 
 Calling a liquid evaluates all nine correlations at `(T, p)` and returns the result as a
-`Liquid`, freezing a coolant at one state point. `T` and `p` may be arrays, in which case
+`Liquid`, freezing a coolant at one state point. A `T` outside the liquid's
+[`validity`](@ref) is read at its nearer edge. `T` and `p` may be arrays, in which case
 the fields hold arrays evaluated elementwise.
 
 Constructed directly it is a temperature-independent coolant, which is what tests use to get
@@ -162,6 +203,7 @@ sat_temperature(l::Liquid, T, p) = l.Tsat
 # Broadcast, so scalar T and p give scalar fields and arrays give arrays. A `Liquid` returns
 # stored numbers, so a symbolic temperature folds away to a constant.
 function (liquid::AbstractLiquid)(T, p=ATM)
+    T = _held.(Ref(validity(liquid)), T)
     return Liquid(
         density.(liquid, T, p),
         vapor_density.(liquid, T, p),

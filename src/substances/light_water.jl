@@ -11,10 +11,11 @@ The correlations are those of Crabtree and Siman-Tov [CrabtreeSimantov1993](@cit
 Fits along the saturation line, so every property except the saturation temperature depends on
 temperature alone and ignores its pressure argument. Temperatures are Celsius, pressures Pa.
 
-Several correlations wrap their argument in `abs`, which keeps a solver iterate that wanders
-below the fitted range from raising a `DomainError`.
+The fits hold from 0.1 to 350 °C, its [`validity`](@ref).
 """
 struct LightWater <: AbstractLiquid end
+
+validity(::LightWater) = (0.1, 350.0)
 
 """
     H2O
@@ -42,7 +43,7 @@ function density(::LightWater, T, p)
     B = -0.046283
     C = -7.9738e-4
     TF = 1.8T + 32
-    return abs(A + B * TF + C * TF^2)
+    return A + B * TF + C * TF^2
 end
 
 """
@@ -70,8 +71,7 @@ end
 """
     specific_heat(H2O, T, p) -> J/(kg·K)
 
-Specific heat of the saturated liquid. The fit is even in temperature, so the argument is
-folded through `abs` first and `T` and `-T` give the same answer.
+Specific heat of the saturated liquid.
 
 # Examples
 ```jldoctest
@@ -83,12 +83,11 @@ julia> specific_heat(H2O, 50.0)
 ```
 """
 function specific_heat(::LightWater, T, p)
-    T = abs(T)
     A = 17.48908904
     B = -1.67507e-3
     C = -0.03189591
     D = -2.8748e-6
-    return sqrt(abs((A + C * T) / (1 + B * T + D * T^2))) * 1e3
+    return sqrt((A + C * T) / (1 + B * T + D * T^2)) * 1e3
 end
 
 """
@@ -126,7 +125,7 @@ function conductivity(::LightWater, T, p)
     B = 1.8774171e-3
     C = -8.1790e-6
     D = 5.66294775e-9
-    return abs(A + B * T + C * T^2 + D * T^3)
+    return A + B * T + C * T^2 + D * T^3
 end
 
 """
@@ -175,7 +174,7 @@ function latent_heat(::LightWater, T, p)
     B = -11742.337953
     C = 6.336845
     D = -0.049241
-    return 1e3 * sqrt(abs(A + B * T + C * T^2 + D * T^3))
+    return 1e3 * sqrt(A + B * T + C * T^2 + D * T^3)
 end
 
 """
@@ -193,11 +192,11 @@ julia> surface_tension(H2O, 100.0)
 ```
 """
 function surface_tension(::LightWater, T, p)
-    X = abs(373.99 - T) / 647.15
+    X = (373.99 - T) / 647.15
     A = 235.8e-3
     B = 1.256
     C = -0.625
-    return A * X^B * abs(1 + C * X)
+    return A * X^B * (1 + C * X)
 end
 
 """
