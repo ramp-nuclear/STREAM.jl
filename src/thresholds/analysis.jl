@@ -317,6 +317,100 @@ function cavitation(sol, orifices...)
 end
 
 """
+    _channels(sys) -> Vector
+
+Every channel at or beneath `sys`, each reached through `sys` so its variables index a
+solution of the model `sys` belongs to.
+"""
+function _channels(sys)
+    isnothing(ModelingToolkit.getmetadata(sys, _CoolantKey, nothing)) || return [sys]
+    parts = ModelingToolkit.get_systems(_composed(sys))
+    return reduce(vcat, [_channels(getproperty(sys, nameof(part))) for part in parts]; init=[])
+end
+
+"""
+    _composed(sys)
+
+`sys` as it was composed. Only a compiled model has a parent: it holds no subsystems itself,
+`mtkcompile` keeps the system it compiled as the parent, and that one holds them. A part read
+off a model, such as `ssys.ch`, is its own composed system.
+"""
+function _composed(sys)
+    parent = ModelingToolkit.get_parent(sys)
+    return isnothing(parent) ? sys : _composed(parent)
+end
+
+"""
+    _excursion(limits, T)
+
+How far `T` lies outside the two `limits`: positive outside, zero or negative inside.
+"""
+_excursion(limits, T) = max(first(limits) - T, T - last(limits))
+
+"""
+    _temperatures(held, channel) -> Vector{Pair}
+
+The bulk temperature of `channel` and each of its wall temperatures among `held`, the
+variables a solution holds, as `(variable, cell) => symbol`. A wall temperature with no
+equation, as in a `ChannelHeatFlux`, does not survive compilation and is left out.
+"""
+function _temperatures(held, channel)
+    names = [:T; [Symbol(:T_wall_, face) for face in keys(duct(channel).heated)]]
+    cells = [v => scalarize(getproperty(channel, v)) for v in names]
+    return [(v, i) => x for (v, xs) in cells if all(x -> unwrap(x) in held, xs)
+            for (i, x) in enumerate(xs)]
+end
+
+"""
+    domain_report(sol, sys) -> Vector{NamedTuple}
+
+The channel temperatures of a solution that lie outside the
+[`validity`](@ref STREAM.Substances.validity) of their channel's coolant: the coolant
+temperature and the wall temperatures, per cell.
+
+A property read outside that range keeps its value at the edge, so a solution with a row here
+was solved with properties that no longer follow its temperatures.
+[`solve_steady`](@ref STREAM.solve_steady) warns of the row farthest outside. Only channels
+are read: a tank, a heat exchanger or a resistor reads held properties too, and is not
+reported.
+
+# Arguments
+- `sol`: a steady (`NonlinearSolution`) or transient (`ODESolution`) solution
+- `sys`: the compiled model, for every channel in it, or a part of it, such as `ssys.ch`
+
+# Returns
+One `(site, variable, cell, time, value, validity)` per temperature that left the range: the
+channel's name, prefixed by the assemblies it sits in, the variable (`:T` or a wall
+temperature such as `:T_wall_left`), the cell, the first saved time it was outside (`nothing`
+for a steady solution), its value farthest outside [°C], and the range. A value that is not a
+number counts as outside. An empty vector means every such temperature stayed inside, or that
+no channel's coolant declares a range.
+"""
+function domain_report(sol, sys)
+    rows = @NamedTuple{
+        site::Symbol, variable::Symbol, cell::Int, time::Union{Float64,Nothing},
+        value::Float64, validity::NTuple{2,Float64},
+    }[]
+    transient = hasproperty(sol, :t)
+    held = Set(all_variable_symbols(sol))
+    for channel in _channels(sys)
+        limits = validity(coolant(channel))
+        isnothing(limits) && continue
+        temperatures = _temperatures(held, channel)
+        history = transient ? stack(sol[last.(temperatures)]) : sol[last.(temperatures)]
+        for ((variable, cell), values) in zip(first.(temperatures), eachrow(history))
+            # `!(e <= 0)` and not `e > 0`, so a NaN counts as outside
+            k = findfirst(T -> !(_excursion(limits, T) <= 0), values)
+            isnothing(k) && continue
+            time = transient ? Float64(sol.t[k]) : nothing
+            value = Float64(argmax(T -> _excursion(limits, T), values))
+            push!(rows, (; site=nameof(channel), variable, cell, time, value, validity=limits))
+        end
+    end
+    return rows
+end
+
+"""
     chfr(chf_fn; face=:max) -> Function
 
 Factory that returns a CHF ratio (CHFR) closure, dividing by the heat flux on one face or the

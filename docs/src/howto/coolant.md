@@ -116,5 +116,40 @@ The two-argument forms, `ρ(liquid, T)` and `Tsat(liquid, p)`, come for free. Wr
 methods as plain arithmetic, since a channel evaluates them on symbolic temperatures:
 `exp` and `log` are fine, an `if` on `T` is not.
 
+## Outside a coolant's range
+
+The property fits of a coolant hold over a range of temperatures, its
+[`Substances.validity`](@ref): 0.1 to 350 °C for `H2O` and 3.8 to 300 °C for `D2O`. Outside
+it the two-argument forms, which are what the components call, keep the value at the edge:
+
+```@example coolant
+@assert μ(H2O, 600.0) == μ(H2O, 350.0)
+Substances.validity(H2O)
+```
+
+Past their range the fits bend, some of them through zero, and a steady solve that wandered
+there could settle on a state that balances only because of it. The three-argument form,
+`μ(H2O, 600.0, ATM)`, is the fit as published, at any temperature.
+
+A solution with a temperature outside the range was solved with held properties there.
+[`solve_steady`](@ref) warns of it, and [`Thresholds.domain_report`](@ref) lists every such
+coolant and wall temperature in the channels of a steady or transient solution, by channel and
+cell:
+
+```julia
+Thresholds.domain_report(sol, sys)   # empty when every channel temperature is inside
+```
+
+A new coolant declares its range with one more method, and a coolant without one is never
+held:
+
+```@example coolant
+Substances.validity(::LinearLiquid) = (0.0, 200.0)
+@assert ρ(LinearLiquid(), 300.0) == ρ(LinearLiquid(), 200.0)
+```
+
+## Pressure
+
 Components call the two-argument forms, at atmospheric pressure. A coolant whose properties
-depend on pressure can define its own two-argument method to choose a different one.
+depend on pressure can define its own two-argument method to choose a different one. That
+method then replaces the hold at the edge of the range for that property.

@@ -45,6 +45,24 @@ end
     @test Tsat(H2O, 1e5) == sat_temperature(H2O, 0.0, 1e5)
 end
 
+@testset "$(nameof(f))($liquid, T) keeps its edge value outside the validity" for
+    liquid in (H2O, D2O), f in (ρ, ρᵥ, cₚ, μ, κ, σ, hfg, β)
+
+    T_min, T_max = Substances.validity(liquid)
+    @test f(liquid, T_min - 50.0) == f(liquid, T_min)
+    @test f(liquid, T_max + 250.0) == f(liquid, T_max)
+    inside = range(T_min, T_max; length=7)
+    @test f.(liquid, inside) == f.(liquid, inside, ATM)
+end
+
+@testset "calling a liquid outside its validity freezes it at the edge" begin
+    @test H2O(600.0).μ == μ(H2O, 350.0)
+end
+
+@testset "a liquid of fixed values declares no validity" begin
+    @test isnothing(Substances.validity(Liquid()))
+end
+
 @testset "physical anchors independent of the fits" begin
     # Water boils at 100 °C at 1 atm.
     @test isapprox(Tsat(H2O, ATM), 100.0; rtol=1e-3)

@@ -63,7 +63,9 @@ Each property has an alias naming the same function, so `ρ === density`.
 [`Solid`](@ref) holds the constant density, specific heat and conductivity of a solid, read
 through the same `density`, `specific_heat` and `conductivity` functions.
 
-A new coolant implements the nine [`AbstractLiquid`](@ref) methods. 
+A new coolant implements the nine [`AbstractLiquid`](@ref) methods, and declares the
+temperatures they hold over with [`validity`](@ref). A property read outside them keeps its
+value at the edge.
 """
 module Substances
 using ModelingToolkit
@@ -75,7 +77,7 @@ include("substances/heavy_water.jl")
 include("substances/coolant_scope.jl")
 include("substances/solid.jl")
 export AbstractLiquid, Liquid, LightWater, HeavyWater, H2O, D2O, Solid
-export coolant, @coolant
+export coolant, @coolant, validity
 export density, vapor_density, specific_heat, viscosity, conductivity
 export surface_tension, latent_heat, thermal_expansion, sat_temperature
 export ρ, ρᵥ, cₚ, μ, κ, σ, hfg, β, Tsat
@@ -215,7 +217,8 @@ either its raw arguments or a [`ChannelState`](@ref).
 saved time for a transient, and applies the functions you name. [`chfr`](@ref) builds a
 CHF-ratio closure with face selection and a zero-flux guard, and [`worst_case`](@ref) finds
 the smallest margin and where and when it occurs. [`cavitation`](@ref) names the orifice
-throats that reached saturation during a run.
+throats that reached saturation during a run, and [`domain_report`](@ref) the channel
+temperatures outside the range their coolant's properties hold over.
 
 Analysis needs a channel carrying a wall temperature, so `Channel` or `ChannelAndContacts`, not
 `ChannelHeatFlux`.
@@ -230,11 +233,14 @@ using ..STREAM: heated_perimeter, duct, _map_lengths
 using ..STREAM: ρ, cₚ, μ, κ, Tsat
 using ..STREAM: Re, Pr, Pe
 using ..HTC: _bergles_rohsenow_dT_ONB   # the ONB superheat, private to HTC
+using ..Substances: validity, _CoolantKey
+using SymbolicIndexingInterface: all_variable_symbols
+using ModelingToolkit: unwrap
 include("thresholds/thresholds.jl")
 include("thresholds/analysis.jl")
 export bergles_rohsenow_t_onb, q_boiling_onset, q_OFI_whittle_forgan, q_OSV_saha_zuber
 export q_CHF_sudo_kaminaga, q_CHF_mirshak, q_CHF_fabrega, twall_limit
-export ChannelState, threshold_analysis, chfr, worst_case, cavitation
+export ChannelState, threshold_analysis, chfr, worst_case, cavitation, domain_report
 end
 
 """
