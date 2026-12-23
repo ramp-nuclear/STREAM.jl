@@ -21,9 +21,17 @@ as the [Tutorials](../tutorials/index.md) teach, and shows the shortest route to
 - [Get a steady solve to converge](steady_solve.md)
 - [Trip a reactor or open a valve](events.md)
 - [Add decay heat to a transient](decay_heat.md)
-- [Scan a design parameter](design_knobs.md)
 
-**Reading the results**
+**Analysing results**
 
 - [Compute safety margins](margins.md)
 - [Propagate input uncertainties](uncertainty.md)
+
+**Parameter studies**
+
+- [Scan a design parameter](design_knobs.md)
+- [Ask your own question of a study](study_questions.md)
+- [Judge a study on its uncertainty](study_uncertainty.md)
+- [Find out why a case has no result](study_holes.md)
+- [Show a temperature over the fuel](study_fields.md)
+- [Change how a study's figure looks](study_figures.md)

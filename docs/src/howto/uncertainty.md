@@ -288,7 +288,9 @@ trip = TransientUQ(ria, Pair[], [trip_at], 0.0:0.05:30.0; output=tripped,
                    callbacks=machine_callbacks(ria, machine), machines=(machine,))
 ```
 
-Pass the run's `callbacks` and the `machines` they drive. Every sample is then a full run,
+The second argument of [`TransientUQ`](@ref STREAM.UQ.TransientUQ) is the operating point the run
+starts from, here the empty list `Pair[]`: the reactor starts from its defaults. Pass the run's
+`callbacks` and the `machines` they drive. Every sample is then a full run,
 with each machine reset first, so the trip falls wherever that sample's power takes it. The
 runs share the machine, so they are solved one at a time:
 

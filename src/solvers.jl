@@ -1,5 +1,6 @@
 """
-    solve_steady(ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, reltol=1e-6) -> SciMLSolution
+    solve_steady(ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, reltol=1e-6,
+                 kwargs...) -> SciMLSolution
 
 Solve a compiled system to steady state, with every callable forcing evaluated at the time `t`.
 
@@ -30,12 +31,15 @@ An operating point is ModelingToolkit's single map over both unknowns and parame
   `DynamicSS(alg)`
 - `abstol`: absolute tolerance (default 1e-8)
 - `reltol`: relative tolerance (default 1e-6)
+- `kwargs...`: forwarded to `solve`, such as `maxiters` to bound a solve that may not converge
 
 # Returns
 A steady-state solution. Index it with the variables of `ssys`, `sol[ssys.component.variable]`,
 and start a transient from it with `solve_transient(ssys, sol, times)`.
 """
-function solve_steady(ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, reltol=1e-6)
+function solve_steady(
+    ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, reltol=1e-6, kwargs...,
+)
     steady = ModelingToolkit.NonlinearSystem(ssys; bind_iv=false)
     # Without initialization: for a system whose unknowns are all observed, MTK's
     # initialization refers to variables it does not define.
@@ -50,7 +54,7 @@ function solve_steady(ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, relto
         mass_matrix=ModelingToolkit.calculate_massmatrix(ssys), sys=steady,
     )
     prob = SteadyStateProblem(f, residual.u0, residual.p)
-    return solve(prob, solver; abstol, reltol, _dynamic_kwargs(solver, abstol)...)
+    return solve(prob, solver; abstol, reltol, _dynamic_kwargs(solver, abstol)..., kwargs...)
 end
 
 """

@@ -74,31 +74,48 @@ reference = [
     "Solvers" => "reference/solvers.md",
     "Utilities" => "reference/utilities.md",
     "UQ" => "reference/uq.md",
+    "Studies" => "reference/studies.md",
 ]
 
 # A page listed here that does not exist yet is skipped, so the navigation can be written
-# ahead of the pages.
-exists(page) = isfile(joinpath(@__DIR__, "src", page))
-keep(pages) = Any[p for p in pages if exists(last(p))]
+# ahead of the pages. A section is a title over a list of its own, skipped when none of its
+# pages exists.
+keep(pages) =
+    Any[p for p in (title => _existing(v) for (title, v) in pages) if !isempty(last(p))]
+_existing(page::AbstractString) = isfile(joinpath(@__DIR__, "src", page)) ? page : ""
+_existing(pages::AbstractVector) = keep(pages)
 
 howto = keep([
     "Overview" => "howto/index.md",
-    "Bind a wall temperature or heat flux" => "howto/wall_boundary.md",
-    "Choose heat transfer and friction models" => "howto/models.md",
-    "Change the coolant" => "howto/coolant.md",
-    "Wire components together" => "howto/wiring.md",
-    "Build a fuel assembly" => "howto/fuel_assembly.md",
-    "Model a clad plate or a fuel rod" => "howto/heat_structures.md",
-    "Set up a tank for the steady solve" => "howto/tanks.md",
-    "Model a break" => "howto/breaks.md",
-    "Get a steady solve to converge" => "howto/steady_solve.md",
-    "Trip a reactor or open a valve" => "howto/events.md",
-    "Add decay heat to a transient" => "howto/decay_heat.md",
-    "Compute safety margins" => "howto/margins.md",
-    "Propagate input uncertainties" => "howto/uncertainty.md",
-    "Scan a design parameter" => "howto/design_knobs.md",
-    "Drive an input from a function of time" => "howto/time_inputs.md",
-    "Move a profile between meshes" => "howto/rebin.md",
+    "Building a model" => [
+        "Bind a wall temperature or heat flux" => "howto/wall_boundary.md",
+        "Choose heat transfer and friction models" => "howto/models.md",
+        "Change the coolant" => "howto/coolant.md",
+        "Wire components together" => "howto/wiring.md",
+        "Build a fuel assembly" => "howto/fuel_assembly.md",
+        "Model a clad plate or a fuel rod" => "howto/heat_structures.md",
+        "Set up a tank for the steady solve" => "howto/tanks.md",
+        "Model a break" => "howto/breaks.md",
+        "Drive an input from a function of time" => "howto/time_inputs.md",
+        "Move a profile between meshes" => "howto/rebin.md",
+    ],
+    "Solving it" => [
+        "Get a steady solve to converge" => "howto/steady_solve.md",
+        "Trip a reactor or open a valve" => "howto/events.md",
+        "Add decay heat to a transient" => "howto/decay_heat.md",
+    ],
+    "Analysing results" => [
+        "Compute safety margins" => "howto/margins.md",
+        "Propagate input uncertainties" => "howto/uncertainty.md",
+    ],
+    "Parameter studies" => [
+        "Scan a design parameter" => "howto/design_knobs.md",
+        "Ask your own question of a study" => "howto/study_questions.md",
+        "Judge a study on its uncertainty" => "howto/study_uncertainty.md",
+        "Find out why a case has no result" => "howto/study_holes.md",
+        "Show a temperature over the fuel" => "howto/study_fields.md",
+        "Change how a study's figure looks" => "howto/study_figures.md",
+    ],
 ])
 
 limits = keep([

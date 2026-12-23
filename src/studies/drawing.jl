@@ -1,0 +1,150 @@
+"""
+    look() -> NamedTuple
+
+The look every figure of an answer starts from: one entry per layer, as [`look!`](@ref) lists
+them. Needs a Makie backend, such as CairoMakie.jl, to be loaded.
+"""
+function look end
+
+"""
+    look!(; changes...)
+
+Change the look figures start from, for the rest of the session. An entry is merged into the
+one there, so `look!(; shade=(; alpha=0.15))` keeps the rest of the shading.
+`saved = look()` before and `look!(; saved...)` after put it back.
+
+# Arguments
+- `palette`: the colors that tell quantities apart
+- `ramp`: the colormap of maps and fields, and of lines that differ by a number
+- `ink`: the color of the text, and of the marks in the legend
+- `linestyles`, `markers`: what tells lines apart once color is taken
+- `color_linestyles`: the line styles that lines told apart by color take as well, in turn,
+  while no parameter takes the line style. `[:solid]` tells them apart by color alone
+- `size`: the size of the axes, `(width, height)`, of a figure of `lines` or a map, of a
+  `field`, and of each `panel` of several. A figure grows to fit its axes and its keys; when
+  it is given a size of its own, the axes keep this shape inside it
+- `figure`, `axis`: attributes for every Makie `Figure` and `Axis`. The `fontsize` of `figure`
+  sets the size of all the text. The look's widths, marker sizes and gaps are for text of size
+  13 and scale with `fontsize`
+- `lines`, `bridge`, `band`, `limit`, `shade`, `crossing`, `unmet`, `across_hole`, `holes`,
+  `contour`, `cells`, `colorbar`, `legend`: the layers of `plot(answer)`, each with the
+  keywords it takes
+
+# Throws
+- `ArgumentError`: for an entry the look does not have, or a keyword its layer does not take
+"""
+function look! end
+
+"""
+    study_theme(; fontsize) -> Makie.Theme
+
+The Makie theme `plot(answer)` draws under, made from [`look`](@ref) for text of size
+`fontsize`, by default that of the look's `figure`. `with_theme(study_theme()) do ... end`
+gives axes of your own the same.
+"""
+function study_theme end
+
+"""
+    limit!(ax, drawn; color, linestyle, linewidth, label, inline, fontsize)
+
+Draw the declared limits of what `drawn`, the result of `plot!(ax, answer)`, shows: a line
+each on a profile or a curve, the limit's contour on a map, the edge of the cells past it on a
+field. The legend says when a limit is met everywhere, or nowhere, on a map or a field, where
+there is then no contour to see. A [`Required`](@ref) has no limit to draw, since its lines are
+where the limits are met.
+
+# Arguments
+- `color`: by default a limit takes the color of its quantity when color tells the
+  quantities apart
+- `label`: `true` for the quantity and its value, `false`, or a text
+- `inline`: on a profile or a curve, whether to write the label beside the line rather than
+  in the legend
+- `linestyle`, `linewidth`: as in Makie
+- `fontsize`: of the label, `nothing` for that of the figure's text
+"""
+function limit! end
+
+"""
+    shade!(ax, drawn; color, alpha, hatch, spacing, linewidth, hatch_alpha)
+
+Mark the unsafe side of the declared limits, with a tint of strength `alpha` and, unless
+`hatch` is `false`, lines `spacing` apart.
+
+On a [`Required`](@ref) what is left clear is known to be safe: every quantity was solved there
+and is within its limit. Everything else is shaded: the values of `solve_for` past the range
+that was solved, a value inside it with no result together with every value above it, or below
+it when the quantities are safe above, and, where a quantity has no result at all or passes its
+limit more than once, every value. Along `versus` the shading runs from the first value swept
+to the last. The legend says "unsafe or not known", or "unsafe" alone when a quantity is safe
+nowhere at every value of `versus`.
+
+# Throws
+- `ArgumentError`: when nothing drawn has a limit. Also for a `Required` at one value of its
+  `versus`, or with no single unsafe side: its lines differ by more than the quantity, or are
+  safe on opposite sides
+"""
+function shade! end
+
+"""
+    crossings!(ax, drawn; linestyle, linewidth, markersize, strokewidth, label, fontsize)
+
+Mark where each curve of a [`Profile`](@ref) or a [`Collapsed`](@ref) meets its limit. `plot`
+adds them to a `Collapsed` without asking, and to a `Profile` only when asked.
+
+A dot marks each place, with a line down to the axis, and with `label` the value there is
+written beside the line, in text of size `fontsize`, or of the figure's text for `nothing`. On a
+`Required`, a map or a field it draws nothing.
+"""
+function crossings! end
+
+"""
+    unmet!(ax, drawn; markersize, strokewidth)
+
+Mark the points of a [`Required`](@ref) that are not a plain crossing of the limit. The legend
+names each:
+
+- a triangle, at the end of the solved range, where the limit lies past that end
+- a circle or a cross there, where every solved value is safe or unsafe and the curve is
+  heading to the limit on neither side
+- diamonds, at every crossing, where the limit is met more than once
+
+A value of `versus` with no result at all has no mark, and the line is bridged there.
+"""
+function unmet! end
+
+"""
+    across_hole!(ax, drawn; markersize, strokewidth)
+
+Mark with an open circle each value read across a case with no result, between the solved cases
+on either side. `plot` adds the circles only when asked.
+
+Such a value is a point of a [`Required`](@ref) whose `across_hole` is true in the
+[`table`](@ref STREAM.UQ.table), or a place where the curve of a [`Collapsed`](@ref) meets its
+limit. On a map or a field it draws nothing.
+"""
+function across_hole! end
+
+"""
+    holes!(ax, drawn; color, marker, markersize)
+
+Show the part of a map with no result as a ground of `color`: every cell of the grid with such a
+case at a corner. `marker`, such as `:xcross`, also marks each of those cases. It draws
+nothing on any other figure, where the `bridge` layer of `plot` crosses such a case.
+"""
+function holes! end
+
+"""
+    legend!(position, blocks; kwargs...) -> Legend or nothing
+
+A Makie `Legend` of the [`legend_blocks`](@ref) at a grid position, such as `fig[1, 2]`, or
+nothing for no blocks. `kwargs` go to `Legend`.
+"""
+function legend! end
+
+"""
+    legend_blocks(drawn...) -> Vector{<:NamedTuple}
+
+The legend of what was drawn on one or more axes, in blocks `(; title, elements, texts)`: one
+for each parameter told apart by a color, a line style or a marker, then one for the layers.
+"""
+function legend_blocks end

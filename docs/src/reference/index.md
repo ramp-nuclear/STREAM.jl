@@ -15,6 +15,8 @@ reaches only the ones above it in this list:
 | [`DecayHeat`](decay_heat.md) | decay heat contributions, and the source that feeds them to a model |
 | [`Assemblies`](assemblies.md) | wiring verbs and ready-made arrangements of components |
 | [Solvers](solvers.md) | steady and transient solves, and initial guesses |
+| [`UQ`](uq.md) | sensitivities of a solution, and the uncertainty its inputs give it |
+| [`Studies`](studies.md) | parameter sweeps, the questions asked of them, and their figures |
 | [`Utilities`](utilities.md) | resampling between meshes, axial profiles, and the mesh of a clad plate |
 
 `using STREAM` brings in the module names and the most common functions, so a name is written

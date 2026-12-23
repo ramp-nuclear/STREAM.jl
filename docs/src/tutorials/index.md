@@ -17,6 +17,7 @@ Read them in order: each assumes what the ones before it taught.
 | 7 | [Loss of flow in a pool reactor](07_pool_lofa.md) | everything together: trips, a check valve, decay heat, flow reversal, margins over time |
 | 8 | [Loss of coolant from a pool and its decay tank](08_pool_loca.md) | tanks and their steady states, a break, isolation valves, two tanks draining through one hole |
 | 9 | [Loss of heat sink in a pool reactor](09_loss_of_heat_sink.md) | a two-stream heat exchanger, a pool that heats up, counterflow and parallel flow, a UA that follows the flow |
+| 10 | [A parameter study](10_parameter_study.md) | sweeping one compiled model, margins against a parameter, the power each limit allows |
 
 Every tutorial can be downloaded as a Julia script or a Jupyter notebook from the link at its
 top, and run as it is.
