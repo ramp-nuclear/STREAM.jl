@@ -972,4 +972,80 @@ else
     @testset "two cells side by side lose the edge they share from their boundary" begin
         @test length(FIGURES._boundary([square(0, 0), square(1, 0)])) == 2 * 6
     end
+
+    @testset "a map draws its contours at the levels it is given" begin
+        fig = Makie.plot(MAP; contour=(; levels=[5.0, 10.0, 15.0]))
+        @test only(plots_of(Makie.Contourf, axis_of(fig))).levels[] == [5.0, 10.0, 15.0]
+    end
+
+    @testset "a layer of lines that a map does not have is checked and draws nothing" begin
+        ax = new_axis()
+        @test isempty(added!(across_hole!, ax, Makie.plot!(ax, MAP)))
+    end
+
+    # The band of a sweep with uncertainties.
+    """
+        banded_rise(systematic=p -> 0.1) -> Collapsed
+
+    The rise against the power at one flow, with a band: a systematic part that is the fraction
+    `systematic(power)` of it, and 1 K of statistical. A `NaN` fraction leaves the band unknown
+    at that power.
+    """
+    function banded_rise(systematic=Returns(0.1))
+        rise(p, f) = (; rise=(; nominal=p / (4500 * f), sys=systematic(p) * p / (4500 * f),
+                              stat=1.0))
+        s = given_sweep(rise, POWERS, :flow => [0.2]; limits=LIMITS, labels=LABELS)
+        banded = Studies.Sweep(nothing, s.parameters, s.levels, s.solutions, s.outputs, true,
+                               s.limits, s.labels)
+        return collapse(banded, :rise; versus=:power)
+    end
+    band_of(drawn_in) = only(plots_of(Makie.Band, drawn_in))
+
+    @testset "a line of a sweep with uncertainties has its band around it" begin
+        ax = new_axis()
+        Makie.plot!(ax, banded_rise())
+        nominal = [1.0e4, 2.0e4, 3.0e4, 4.0e4] ./ (4500 * 0.2)
+        @test last.(band_of(ax)[1][]) ≈ 0.9 .* nominal .- 1
+        @test last.(band_of(ax)[2][]) ≈ 1.1 .* nominal .+ 1
+    end
+
+    @testset "the legend names the band by its standard deviations" begin
+        @test "uncertainty, 1σ" in legend_texts(draw(banded_rise()))
+    end
+
+    @testset "split draws the systematic part inside the band" begin
+        ax = new_axis()
+        Makie.plot!(ax, banded_rise(); band=(; split=true))
+        outer, inner = plots_of(Makie.Band, ax)
+        @test last.(inner[2][]) ≈ last.(outer[2][]) .- 1
+    end
+
+    @testset "a band known at one point alone is a range bar" begin
+        ax = new_axis()
+        Makie.plot!(ax, banded_rise(p -> p == 2.0e4 ? 0.1 : NaN))
+        @test count_of(Makie.Band, ax) == 0
+        @test count_of(Makie.Rangebars, ax) == 1
+    end
+
+    @testset "the legend says where a point has a value and no band" begin
+        drawn = draw(banded_rise(p -> p == 4.0e4 ? NaN : 0.1))
+        @test any(startswith("no band"), legend_texts(drawn))
+    end
+
+    @testset "a sweep with no uncertainties has no band" begin
+        ax = new_axis()
+        Makie.plot!(ax, BY_POWER)
+        @test count_of(Makie.Band, ax) == 0
+    end
+
+    @testset "a limit told to label itself inline is named beside its line" begin
+        ax = new_axis()
+        texts = filter(p -> p isa Makie.Text,
+                       added!(limit!, ax, Makie.plot!(ax, BY_POWER); inline=true))
+        @test occursin("20", only(only(texts).text[]))
+    end
+
+    @testset "an entry of the look that is a NamedTuple takes only a NamedTuple" begin
+        @test_throws "takes a NamedTuple of changes" look!(; band=0.5)
+    end
 end

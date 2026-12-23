@@ -186,6 +186,48 @@ end
     @test isempty(holes(STUDY))
 end
 
+@testset "printing an answer says what it is of, where, and what it left out" begin
+    printed = sprint(show, MIME"text/plain"(), collapse(HOT, WALL => maximum; versus=POWER,
+                                                        at=[FLOW => 0.1]))
+    @test printed == "Collapsed of cell.ch.T_wall_left at pump.ṁ0 = 0.1: 1 rows, " *
+                     "1 cases with no result left out"
+end
+
+@testset "a quantity given as a function is read from each case's solution" begin
+    hottest(sol) = maximum(sol[WALL])
+    @test [r.value for r in table(collapse(STUDY, hottest => only; versus=POWER))] ==
+          [r.value for r in table(collapse(STUDY, WALL => maximum; versus=POWER))]
+end
+
+@testset "a quantity given as a function is named by the function" begin
+    hottest(sol) = maximum(sol[WALL])
+    @test all(r -> r.quantity === :hottest,
+              table(collapse(STUDY, hottest => only; versus=POWER)))
+end
+
+@testset "sweeps with no outputs merge" begin
+    half(powers) = sweep(LOOP, Pair[], POWER => powers)
+    @test size(merge(half([1.0e4]), half([2.0e4])).solutions) == (2,)
+end
+
+@testset "required takes the value to meet as a pair for one quantity" begin
+    ask(equals) = table(required(STUDY, :rise; solve_for=POWER, versus=FLOW, equals))
+    @test ask(:rise => 15.0) == ask(15.0)
+end
+
+@testset "a cylinder is outlined by its radii and heights" begin
+    rod = Cylinder(; r=[0.0, 0.002, 0.004], z=[0.0, 0.3, 0.6],
+                   material=Solid(2700.0, 900.0, 180.0))
+    @test first(Studies.cell_outlines(nothing, rod)) ==
+          [(0.0, 0.0), (0.002, 0.0), (0.002, 0.3), (0.0, 0.3)]
+    @test length(Studies.cell_outlines(nothing, rod)) == 4
+end
+
+@testset "a cylinder's field is labeled by radius and height" begin
+    rod = Cylinder(; r=[0.0, 0.002], z=[0.0, 0.3], material=Solid(2700.0, 900.0, 180.0))
+    @test getproperty.(Studies.cell_axes(rod), :text) == ("Radius", "Along the cylinder")
+end
+
 @testset "a sweep sorts the values it is given" begin
     @test GAPS.levels == [[0.0020, 0.0028]]
 end
