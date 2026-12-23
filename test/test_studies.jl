@@ -190,7 +190,8 @@ end
     printed = sprint(show, MIME"text/plain"(), collapse(HOT, WALL => maximum; versus=POWER,
                                                         at=[FLOW => 0.1]))
     @test printed == "Collapsed of cell.ch.T_wall_left at pump.ṁ0 = 0.1: 1 rows, " *
-                     "1 cases with no result left out"
+                     "1 cases with no result left out\n" *
+                     "  no result at cell.fuel.power = 40000, pump.ṁ0 = 0.1: too hot"
 end
 
 @testset "a quantity given as a function is read from each case's solution" begin
