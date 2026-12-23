@@ -51,7 +51,7 @@ fig_profile = plot(profile(study, channel.T, :T_wall; at=[power => 40e3, flow =>
 fig_family = plot(profile(study, :T_wall; at=[flow => 0.3], along=z))
 
 osv_by_power = collapse(study, :osv; versus=power)
-fig_osv = plot(osv_by_power)
+fig_osv = plot(osv_by_power; crossing=(; label=true))
 
 fig_map = plot(collapse(study, :osv; versus=(power, flow)))
 
