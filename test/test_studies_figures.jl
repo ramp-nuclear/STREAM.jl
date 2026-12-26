@@ -205,11 +205,7 @@ else
     end
 
     @testset "lines told apart by color are solid when color_linestyles is [:solid]" begin
-        saved = look()
-        look!(; color_linestyles=[:solid])
-        drawn = draw(many)
-        look!(; saved...)
-        @test all(l -> l.linestyle === :solid, drawn.lines)
+        @test all(l -> l.linestyle === :solid, draw(many; color_linestyles=[:solid]).lines)
     end
 
     @testset "a line style given to the lines layer wins over the one that goes with color" begin
@@ -249,9 +245,33 @@ else
         @test count_of(Makie.HLines, axis_of(Makie.plot(BY_POWER; limit=false))) == 0
     end
 
+    shadings(; kwargs...) = count_of(Makie.Poly, axis_of(Makie.plot(BY_POWER; kwargs...)))
+
     @testset "the unsafe side is shaded only when asked" begin
-        @test count_of(Makie.Poly, axis_of(Makie.plot(BY_POWER))) == 0
-        @test count_of(Makie.Poly, axis_of(Makie.plot(BY_POWER; shade=true))) == 1
+        @test shadings() == 0
+        @test shadings(; shade=true) == 1
+    end
+
+    @testset "changes given to a layer that is not drawn without asking draw it" begin
+        @test shadings(; shade=(; alpha=0.2)) == 1
+    end
+
+    @testset "visible=false among the changes of a layer leaves it out" begin
+        @test shadings(; shade=(; alpha=0.2, visible=false)) == 0
+    end
+
+    @testset "a figure is drawn with the look it is given" begin
+        @test shadings(; look=Look(; shade=true)) == 1
+    end
+
+    @testset "a keyword of plot changes the look it is given" begin
+        @test shadings(; look=Look(; shade=true), shade=false) == 0
+    end
+
+    @testset "a layer added to an axis is drawn with the look of what it is added to" begin
+        ax = new_axis()
+        limit = only(added!(limit!, ax, Makie.plot!(ax, BY_POWER; limit=(; linewidth=5))))
+        @test limit.linewidth[] == 5
     end
 
     @testset "lines=false leaves the lines out" begin
@@ -381,32 +401,34 @@ else
         @test xticks(Makie.plot(cells_of(12); axis=(; xticks=[1.5, 6.5]))) == [1.5, 6.5]
     end
 
-    @testset "the legend's entries grow with the figure's text" begin
-        twice = legend_of(Makie.plot(BY_POWER; figure=(; fontsize=2 * FIGURES.BASE_FONTSIZE)))
+    @testset "the legend's entries of a figure at twice the scale are twice as large" begin
+        twice = legend_of(Makie.plot(BY_POWER; scale=2))
         @test collect(twice.patchsize[]) ≈ collect(2 .* look().legend.patchsize)
     end
 
-    # A figure with text half the size the look is for.
-    half(; kwargs...) = axis_of(Makie.plot(BY_POWER; kwargs...,
-                                           figure=(; fontsize=FIGURES.BASE_FONTSIZE / 2)))
+    half(; kwargs...) = axis_of(Makie.plot(BY_POWER; scale=0.5, kwargs...))
 
-    @testset "the lines of a figure with half the text are half as wide" begin
+    @testset "the text of a figure at half the scale is half as large" begin
+        @test half().xlabelsize[] ≈ FIGURES.BASE_FONTSIZE / 2
+    end
+
+    @testset "the lines of a figure at half the scale are half as wide" begin
         widths = [p.linewidth[] for p in plots_of(Makie.Lines, half(; crossing=false))]
         @test all(≈(look().lines.linewidth / 2), widths)
     end
 
-    @testset "the marks of a figure with half the text are half as large" begin
+    @testset "the marks of a figure at half the scale are half as large" begin
         dots = filter(p -> p isa Makie.Scatter && length(p[1][]) == 1, half().scene.plots)
         @test !isempty(dots) &&
               all(p -> all(≈(look().crossing.markersize / 2), p.markersize[]), dots)
     end
 
-    @testset "a line width given to plot is drawn as given, whatever the size of the text" begin
+    @testset "a line width given to plot is for a scale of 1, as the look's is" begin
         given = half(; crossing=false, lines=(; linewidth=7))
-        @test all(p -> p.linewidth[] == 7, plots_of(Makie.Lines, given))
+        @test all(p -> p.linewidth[] ≈ 3.5, plots_of(Makie.Lines, given))
     end
 
-    @testset "the $what of the axes of a figure with half the text are half as $how" for
+    @testset "the $what of the axes of a figure at half the scale are half as $how" for
         (what, attribute, how) in (("spines", :spinewidth, "wide"),
                                    ("ticks", :xticksize, "long"),
                                    ("ticks", :xtickwidth, "wide"),
@@ -414,10 +436,16 @@ else
         @test getproperty(half(), attribute)[] ≈ look().axis[attribute] / 2
     end
 
-    @testset "the color bar of a map with half the text is half as wide" begin
-        fig = Makie.plot(MAP; figure=(; fontsize=FIGURES.BASE_FONTSIZE / 2))
+    @testset "the color bar of a map at half the scale is half as wide" begin
+        fig = Makie.plot(MAP; scale=0.5)
         bar = only(filter(b -> b isa Makie.Colorbar, fig.content))
         @test bar.size[] ≈ look().colorbar.size / 2
+    end
+
+    @testset "a font size given to the figure sizes the text and not the lines" begin
+        ax = axis_of(Makie.plot(BY_POWER; figure=(; fontsize=20), crossing=false))
+        @test ax.xlabelsize[] == 20
+        @test all(p -> p.linewidth[] ≈ look().lines.linewidth, plots_of(Makie.Lines, ax))
     end
 
     # One case at the highest power and flow, alone in its figure, so that its points are
@@ -446,7 +474,8 @@ else
         @test all(e -> e.markersize[] == 3, entries)
     end
 
-    narrow_bottom(answer) = laid_out(Makie.plot(answer; figure=(; size=(241, 250), fontsize=8),
+    narrow_bottom(answer) = laid_out(Makie.plot(answer; scale=8 / 13,
+                                                figure=(; size=(241, 250)),
                                                 legend=(; position=:bottom)))
 
     @testset "a legend at the bottom puts the entries of a block side by side where they fit" begin
@@ -475,7 +504,7 @@ else
         ("a layer given a value it cannot take", "not :red",
          () -> Makie.plot(BY_POWER; limit=:red)),
         ("an entry the look does not have", "the look has no shde",
-         () -> look!(; shde=(; alpha=1))),
+         () -> Look(; shde=(; alpha=1))),
     )
         @test_throws message call()
     end
@@ -487,43 +516,39 @@ else
     end
 
     @testset "the look's axis entry turns off the grid of a figure of lines" begin
-        saved = look()
-        look!(; axis=(; xgridvisible=false, ygridvisible=false))
-        ax = axis_of(Makie.plot(BY_POWER))
-        FIGURES.LOOK[] = saved  # look! merges, so it would keep the grid entries
+        gridless = Look(; axis=(; xgridvisible=false, ygridvisible=false))
+        ax = axis_of(Makie.plot(BY_POWER; look=gridless))
         @test !ax.xgridvisible[] && !ax.ygridvisible[]
     end
 
     @testset "an axis attribute given to plot wins over the look's axis entry" begin
-        saved = look()
-        look!(; axis=(; xgridvisible=false))
-        ax = axis_of(Makie.plot(BY_POWER; axis=(; xgridvisible=true)))
-        FIGURES.LOOK[] = saved  # look! merges, so it would keep the grid entry
-        @test ax.xgridvisible[]
+        gridless = Look(; axis=(; xgridvisible=false))
+        @test axis_of(Makie.plot(BY_POWER; look=gridless, axis=(; xgridvisible=true))).xgridvisible[]
     end
 
-    @testset "look! merges a NamedTuple into the entry it names, and no other" begin
-        saved = look()
-        look!(; shade=(; alpha=0.5))
-        changed = look()
-        look!(; saved...)
-        @test changed.shade == merge(saved.shade, (; alpha=0.5))
-        @test changed.limit == saved.limit
+    @testset "a change to one keyword of an entry keeps its other keywords" begin
+        changed = Look(; limit=(; linewidth=5))
+        @test changed.limit == merge(look().limit, (; linewidth=5))
     end
 
-    @testset "look! replaces an entry that is not a NamedTuple" begin
-        saved = look()
-        look!(; ink="black")
-        changed = look()
-        look!(; saved...)
+    @testset "a change to one entry of a look keeps its other entries" begin
+        changed = Look(; limit=(; linewidth=5), ink="black")
         @test changed.ink == "black"
+        @test changed.shade == look().shade
     end
 
-    @testset "look! of a saved look puts it back" begin
+    @testset "a look made from another changes that one, not the session's" begin
+        slide = Look(; scale=1.5)
+        @test Look(slide; ink="black").scale == 1.5
+    end
+
+    @testset "look! changes the look later figures start from, and a saved look puts it back" begin
         saved = look()
-        look!(; shade=(; alpha=0.5), ink="black")
-        look!(; saved...)
-        @test look() == saved
+        look!(; shade=true)
+        shaded_now = shadings()
+        look!(saved)  # the tests that follow start from the session's look
+        @test shaded_now == 1
+        @test look() === saved
     end
 
     # Limits, and the side of them that is shaded.
@@ -999,7 +1024,11 @@ else
         @test occursin("20", only(only(texts).text[]))
     end
 
-    @testset "an entry of the look that is a NamedTuple takes only a NamedTuple" begin
-        @test_throws "takes a NamedTuple of changes" look!(; band=0.5)
+    @testset "a layer takes only true, false or a NamedTuple of changes" begin
+        @test_throws "true, false or a NamedTuple of changes" Look(; band=0.5)
+    end
+
+    @testset "an entry that is not a layer does not take true or false" begin
+        @test_throws "size takes a NamedTuple of changes" Look(; size=false)
     end
 end

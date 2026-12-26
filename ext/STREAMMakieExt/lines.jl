@@ -307,7 +307,8 @@ function _band!(ax, d::DrawnLines)
         end
         _note!(d, PolyElement(; color=(ink, layer.alpha)), text)
         all(known .| isnan.(l.y)) ||
-            _note!(d, MarkerElement(; marker=:circle, color=ink, d.look.lines.markersize),
+            _note!(d, MarkerElement(; marker=:circle, color=ink,
+                                    _settings(d.look, :lines).markersize),
                    "no band: an edge meets\nno limit in the solved range")
     end
 end
@@ -655,7 +656,8 @@ function _told_apart(drawn::Tuple{DrawnLines,Vararg{DrawnLines}})
     names = unique(r.quantity for d in drawn for r in d.rows)
     return [blocks; (; title="binding", texts=[_result_label(answer, q).text for q in names],
                      elements=[MarkerElement(; color=_binder_color(d, q), marker=:circle,
-                                             d.look.lines.markersize) for q in names])]
+                                             _settings(d.look, :lines).markersize)
+                               for q in names])]
 end
 
 """

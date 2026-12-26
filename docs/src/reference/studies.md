@@ -69,6 +69,8 @@ Here `s` is a parameter the answer leaves free.
 | which values were read across a case with no result | `plot(answer; across_hole=true)` |
 | other levels or colors on a map | `plot(answer; contour=(; levels=1:0.5:4, colormap=:inferno))` |
 | several answers in one figure, or lines of your own | `plot!(ax, answer)` |
+| everything larger, for a slide | `plot(answer; scale=1.5)` |
+| one look on several figures | `slide = Look(; scale=1.5, legend=(; position=:bottom))`, `plot(answer; look=slide)` |
 | the same look on every figure | `look!(; palette=["#c0392b", "#16a085"])` |
 
 [Change how a study's figure looks](../howto/study_figures.md) shows most of these at work, and
@@ -118,8 +120,8 @@ STREAM.Studies.table(::STREAM.Studies.AbstractAnswer)
 
 ## [Figures](@id study-figures)
 
-These come with a Makie backend, such as CairoMakie.jl. `plot` is the one to read first: it
-lists the layers of a figure.
+These come with a Makie backend, such as CairoMakie.jl. `plot` is the one to read first, and
+[`Look`](@ref STREAM.Studies.Look) lists the layers of a figure and what else `plot` takes.
 
 ```@autodocs
 Modules = [Base.get_extension(STREAM, :STREAMMakieExt)]
@@ -129,6 +131,7 @@ Filter = f -> f in (CairoMakie.plot, CairoMakie.plot!)
 ```
 
 ```@docs
+STREAM.Studies.Look
 STREAM.Studies.look
 STREAM.Studies.look!
 STREAM.Studies.study_theme

@@ -1,5 +1,5 @@
 """
-    plot(answer; color, linestyle, marker, col, figure=(;), axis=(;), layers...) -> Figure
+    plot(answer; color, linestyle, marker, col, look=look(), changes...) -> Figure
 
 Draw the answer to a question asked of a [`Sweep`](@ref STREAM.Studies.Sweep): lines for a
 [`Profile`](@ref STREAM.Studies.Profile), a [`Required`](@ref STREAM.Studies.Required) and a
@@ -11,34 +11,14 @@ against two, and the solid's own cells for a [`Field`](@ref STREAM.Studies.Field
   `:quantity`. What varies and is not named takes the next free one. While no parameter takes
   the line style, the lines told apart by color take the look's `color_linestyles` in turn
 - `col`: the parameter, or `:quantity`, that gives each of its values a panel
-- `figure`, `axis`: attributes for Makie's `Figure` and `Axis`, which replace what the answer
-  would write: `axis=(; title="Margin", yscale=log10)`. The figure is as large as its axes, of
-  the look's `size`, and its keys need; `figure=(; size)` fixes it, and the axes then keep
-  their shape inside it. Its `fontsize` sizes the text, and the look's widths, marker sizes and
-  gaps with it
-- `layers`: one keyword for each thing drawn. It takes `false` to leave the layer out, `true`
-  to draw it as [`look`](@ref STREAM.Studies.look) says, or a `NamedTuple` of changes to that.
-  A width or a size given here is drawn as given, whatever the size of the text
-
-| layer | without asking | what it draws |
-|:--|:--|:--|
-| `lines` | yes | the lines |
-| `bridge` | yes | a dotted straight line across cases with no result, between solved ones; `(; plain=true)` draws the line through as if they were not swept |
-| `band` | yes | the uncertainty band; `(; split=true)` shows its systematic part |
-| `contour`, `cells` | yes | the body of a map and of a field. They take changes only |
-| `limit` | yes | the declared limits, [`limit!`](@ref STREAM.Studies.limit!) |
-| `shade` | no | the unsafe side, [`shade!`](@ref STREAM.Studies.shade!) |
-| `crossing` | on a `Collapsed` | where each curve meets its limit, [`crossings!`](@ref STREAM.Studies.crossings!); `(; label=true)` writes the value there |
-| `unmet` | yes | limits not met in the solved range, [`unmet!`](@ref STREAM.Studies.unmet!) |
-| `across_hole` | no | which values were read across a case with no result, [`across_hole!`](@ref STREAM.Studies.across_hole!) |
-| `holes` | yes | the part of a map with no result, [`holes!`](@ref STREAM.Studies.holes!) |
-| `colorbar`, `legend` | yes | the keys. The legend's `position` is `:right`, `:bottom`, or `:lt`, `:lb`, `:rt` or `:rb` inside the axis; without one it is at the right of lines and under a map or a field |
-
-`lines`, `contour`, `cells`, `colorbar` and `legend` pass their keywords on to Makie.
+- `look`: the [`Look`](@ref STREAM.Studies.Look) the figure is drawn with
+- `changes`: any entry of the look, changed for this figure: `shade=true`,
+  `legend=(; position=:bottom)`, `axis=(; title="Margin", yscale=log10)`.
+  [`Look`](@ref STREAM.Studies.Look) lists them, and the layers of a figure among them
 
 # Throws
 - `ArgumentError`: for an answer with no rows, quantities of different units on one axis, more
-  parameters than there are ways to tell lines apart, or a keyword a layer does not take
+  parameters than there are ways to tell lines apart, or a change the look does not take
 """
 function Makie.plot(
     a::AbstractAnswer;
@@ -46,17 +26,18 @@ function Makie.plot(
     color=nothing,
     linestyle=nothing,
     marker=nothing,
+    look=look(),
     changes...,
 )
     _check_rows(a)
-    look = _figure_look(; changes...)
+    look = Look(look; changes...)
     sized = haskey(look.figure, :size)
-    return with_theme(study_theme(; fontsize=get(look.figure, :fontsize, BASE_FONTSIZE))) do
+    return with_theme(study_theme(look)) do
         panels = _panels(a, col)
         fig = Figure(; look.figure...)
         shape = _shape(_size(a, col, look), sized)
         axes = map(enumerate(panels)) do (k, panel)
-            Axis(fig[1, k]; shape..., _axis(a, panel.title, k)..., look.axis...)
+            Axis(fig[1, k]; shape..., _axis(a, panel.title, k)..., _settings(look, :axis)...)
         end
         length(axes) > 1 && linkaxes!(axes...)
         drawn = map(axes, panels) do ax, panel
@@ -84,25 +65,15 @@ const ADDED = (; limit=limit!, shade=shade!, crossing=crossings!, unmet=unmet!,
                across_hole=across_hole!, holes=holes!)
 
 """
-    _figure_look(; changes...) -> Look
-
-The [`Look`](@ref) of a figure that `plot` is given `changes` for, scaled to the size of the
-figure's text: the `fontsize` of the `figure` entry, once changed.
-"""
-function _figure_look(; changes...)
-    figure = merge(look().figure, get(changes, :figure, (;)))
-    return Look(get(figure, :fontsize, BASE_FONTSIZE) / BASE_FONTSIZE; changes...)
-end
-
-"""
-    plot!(ax, answer; rows=table(answer), color, linestyle, marker, col, lines, bridge, band,
-          contour, cells) -> drawn
+    plot!(ax, answer; rows=table(answer), color, linestyle, marker, col, look=look(),
+          changes...) -> drawn
 
 Draw an answer into an axis, without its limits or a legend, and return what was drawn for
 [`limit!`](@ref STREAM.Studies.limit!), [`shade!`](@ref STREAM.Studies.shade!),
 [`crossings!`](@ref STREAM.Studies.crossings!), [`unmet!`](@ref STREAM.Studies.unmet!),
 [`across_hole!`](@ref STREAM.Studies.across_hole!), [`holes!`](@ref STREAM.Studies.holes!) and
-[`legend_blocks`](@ref STREAM.Studies.legend_blocks) to add to.
+[`legend_blocks`](@ref STREAM.Studies.legend_blocks) to add to. Those draw with the same look,
+and each takes the keywords of its layer as changes to it.
 
 The keywords are those of `plot`. `rows` draws only some of the answer's rows, and `col` names
 what differs between them and the rest, so that the lines are not told apart by it.
@@ -112,7 +83,7 @@ function Makie.plot!(
     a::AbstractAnswer;
     rows=a.rows,
     col=nothing,
-    look=Look(_scale(ax)),
+    look=look(),
     color=nothing,
     linestyle=nothing,
     marker=nothing,

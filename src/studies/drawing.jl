@@ -1,46 +1,98 @@
 """
-    look() -> NamedTuple
+    Look(; changes...)
+    Look(look; changes...)
 
-The look every figure of an answer starts from: one entry per layer, as [`look!`](@ref) lists
-them. Needs a Makie backend, such as CairoMakie.jl, to be loaded.
+How the figures of an answer are drawn: the colors, the sizes, and the settings of each layer
+of `plot(answer)`. `Look(; changes...)` is the session's look, [`look`](@ref), with `changes`,
+and `Look(look; changes...)` changes another. Needs a Makie backend, such as CairoMakie.jl, to
+be loaded.
+
+`plot` takes a look as `look`, and takes each entry below as a keyword too, which changes it
+for that figure:
+
+```julia
+slide = Look(; scale=1.5, legend=(; position=:bottom))
+plot(answer; look=slide, shade=true)
+```
+
+An entry that is a `NamedTuple` is merged into the one there, so `shade=(; alpha=0.15)` keeps
+the rest of the shading. An entry is read as `look.shade.alpha`.
+
+# Arguments
+- `scale`: multiplies the size of the text and every width, marker size and gap in the look,
+  which are given for a `scale` of 1, with text of size 13. The axes keep their size, so 1.5
+  suits a slide
+- `palette`: the colors that tell quantities apart
+- `ramp`: the colormap of maps and fields, and of lines that differ by a number
+- `ink`: the color of the text, and of the marks in the legend
+- `caution`: the color of a limit and of the unsafe side, where color does not tell the
+  quantities apart
+- `linestyles`, `markers`: what tells lines apart once color is taken
+- `color_linestyles`: the line styles that lines told apart by color take as well, in turn,
+  while no parameter takes the line style. `[:solid]` tells them apart by color alone
+- `size`: the size of the axes, `(width, height)`, of a figure of `lines` or a map, of a
+  `field`, and of each `panel` of several
+- `figure`, `axis`: attributes for Makie's `Figure` and `Axis`, which replace what the answer
+  would write: `axis=(; title="Margin", yscale=log10)`. The figure is as large as its axes and
+  its keys need. `figure=(; size)` fixes it, and the axes then keep their shape inside it.
+  `figure=(; fontsize)` sizes the text alone
+
+The other entries are the layers, one for each thing drawn. A layer takes `false` to be left
+out, `true` to be drawn, or a `NamedTuple` of changes, which draws it as well unless
+`visible=false` is among them.
+
+| layer | without asking | what it draws |
+|:--|:--|:--|
+| `lines` | yes | the lines |
+| `bridge` | yes | a dotted straight line across cases with no result, between solved ones; `(; plain=true)` draws the line through as if they were not swept |
+| `band` | yes | the uncertainty band; `(; split=true)` shows its systematic part |
+| `contour`, `cells` | yes | the body of a map and of a field. They take changes only |
+| `limit` | yes | the declared limits, [`limit!`](@ref) |
+| `shade` | no | the unsafe side, [`shade!`](@ref) |
+| `crossing` | on a `Collapsed` | where each curve meets its limit, [`crossings!`](@ref); `(; label=true)` writes the value there |
+| `unmet` | yes | limits not met in the solved range, [`unmet!`](@ref) |
+| `across_hole` | no | which values were read across a case with no result, [`across_hole!`](@ref) |
+| `holes` | yes | the part of a map with no result, [`holes!`](@ref) |
+| `colorbar`, `legend` | yes | the keys. The legend's `position` is `:right`, `:bottom`, or `:lt`, `:lb`, `:rt` or `:rb` inside the axis; without one it is at the right of lines and under a map or a field |
+
+`lines`, `contour`, `cells`, `colorbar` and `legend` pass their keywords on to Makie. A layer
+that a figure does not have, such as `bridge` on a map, is left out of it.
+
+# Throws
+- `ArgumentError`: for an entry the look does not have, a keyword its layer does not take, or
+  a layer given something other than `true`, `false` or a `NamedTuple`
+"""
+struct Look{E<:NamedTuple}
+    entries::E
+end
+
+Base.getproperty(look::Look, name::Symbol) = getproperty(getfield(look, :entries), name)
+Base.propertynames(look::Look) = keys(getfield(look, :entries))
+Base.show(io::IO, look::Look) = print(io, "Look", getfield(look, :entries))
+
+"""
+    look() -> Look
+
+The [`Look`](@ref) every figure of an answer starts from. Needs a Makie backend, such as
+CairoMakie.jl, to be loaded.
 """
 function look end
 
 """
     look!(; changes...)
+    look!(look)
 
-Change the look figures start from, for the rest of the session. An entry is merged into the
-one there, so `look!(; shade=(; alpha=0.15))` keeps the rest of the shading.
-`saved = look()` before and `look!(; saved...)` after put it back.
-
-# Arguments
-- `palette`: the colors that tell quantities apart
-- `ramp`: the colormap of maps and fields, and of lines that differ by a number
-- `ink`: the color of the text, and of the marks in the legend
-- `linestyles`, `markers`: what tells lines apart once color is taken
-- `color_linestyles`: the line styles that lines told apart by color take as well, in turn,
-  while no parameter takes the line style. `[:solid]` tells them apart by color alone
-- `size`: the size of the axes, `(width, height)`, of a figure of `lines` or a map, of a
-  `field`, and of each `panel` of several. A figure grows to fit its axes and its keys; when
-  it is given a size of its own, the axes keep this shape inside it
-- `figure`, `axis`: attributes for every Makie `Figure` and `Axis`. The `fontsize` of `figure`
-  sets the size of all the text. The look's widths, marker sizes and gaps are for text of size
-  13 and scale with `fontsize`
-- `lines`, `bridge`, `band`, `limit`, `shade`, `crossing`, `unmet`, `across_hole`, `holes`,
-  `contour`, `cells`, `colorbar`, `legend`: the layers of `plot(answer)`, each with the
-  keywords it takes
-
-# Throws
-- `ArgumentError`: for an entry the look does not have, or a keyword its layer does not take
+Change the look figures start from, for the rest of the session: to `Look(; changes...)`, or
+to a [`Look`](@ref) given whole. `saved = look()` before and `look!(saved)` after put it back.
 """
 function look! end
 
 """
-    study_theme(; fontsize) -> Makie.Theme
+    study_theme(look=look()) -> Makie.Theme
 
-The Makie theme `plot(answer)` draws under, made from [`look`](@ref) for text of size
-`fontsize`, by default that of the look's `figure`. `with_theme(study_theme()) do ... end`
-gives axes of your own the same.
+The Makie theme `plot(answer)` draws under, made from a [`Look`](@ref).
+`with_theme(study_theme()) do ... end` gives axes of your own the same text, spines and
+legend, for `plot!` to draw into with the same look.
 """
 function study_theme end
 
