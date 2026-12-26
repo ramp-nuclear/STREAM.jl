@@ -216,7 +216,7 @@ function _shade_shapes!(ax, d, shapes, layer)
     _note!(d, PolyElement(; color=_hatch(d.look, layer)), "unsafe")
 end
 
-# A ground behind every cell of the grid with a case with no result at a corner, since
+# A fill behind every cell of the grid with a case with no result at a corner, since
 # `contourf!` leaves those cells blank, and with `marker`, a mark on each such case.
 function Studies.holes!(ax, d::DrawnMap; given...)
     (; color, marker, markersize) = _settings(d.look, :holes; given...)

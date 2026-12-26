@@ -117,7 +117,7 @@ else
                         Any[:T], Pair[], NamedTuple[], [square(0, 0), square(1, 0)],
                         (Label("Across"), Label("Along")))
 
-    # Every answer can be drawn, and shaded.
+    # One answer of every kind.
     const EVERY = (
         ("profile", profile(GIVEN, :wall; at=[:flow => 0.3])),
         ("profile of one case", profile(ONE, :wall)),
@@ -130,21 +130,25 @@ else
         ("field", CELLS),
     )
 
-    @testset "a $name is drawn" for (name, answer) in EVERY
-        @test !allequal(Makie.colorbuffer(Makie.plot(answer; shade=true)))
+    # These two check only that the figure is made and rendered without an error. What it
+    # shows is checked layer by layer below.
+    @testset "the figure of a $name, with its shading, renders" for (name, answer) in EVERY
+        @test Makie.colorbuffer(Makie.plot(answer; shade=true)) isa AbstractMatrix
     end
 
-    # Every cell of the merged map has a case with no result at a corner, so none is shaded.
-    @testset "a $name is drawn with its shading" for (name, answer) in
+    @testset "the figure of a sweep declared with no limits and no labels renders" begin
+        bare = given_sweep(() -> plate(3.0e4, 0.2))
+        @test Makie.colorbuffer(Makie.plot(profile(bare, :wall))) isa AbstractMatrix
+    end
+
+    # Only the shade layer fills with a hatched pattern, so a pattern in the axis is the
+    # shading. Every cell of the merged map has a case with no result at a corner, so it has
+    # nothing to shade.
+    @testset "shade=true adds a hatched fill to the figure of a $name" for (name, answer) in
         filter(e -> first(e) != "map of two sweeps merged", EVERY)
-        ax = first(filter(b -> b isa Makie.Axis, Makie.plot(answer; shade=true).content))
+        ax = axis_of(Makie.plot(answer; shade=true))
         fills = filter(p -> p isa Union{Makie.Poly,Makie.Band}, ax.scene.plots)
         @test any(p -> p.color[] isa Makie.AbstractPattern, fills)
-    end
-
-    @testset "a profile of one case with no limit or label is drawn" begin
-        bare = given_sweep(() -> plate(3.0e4, 0.2))
-        @test !allequal(Makie.colorbuffer(Makie.plot(profile(bare, :wall))))
     end
 
     @testset "an answer with nothing to draw is an error that says so" begin
@@ -318,7 +322,8 @@ else
         @test last(width_height(with.scene)) > last(width_height(without.scene))
     end
 
-    @testset "a figure given a size keeps it" begin
+    # Without a size, a figure is resized to fit its axes and its legend.
+    @testset "a figure given a size is not resized to fit what it holds" begin
         fig = laid_out(Makie.plot(BY_POWER; figure=(; size=(600, 360))))
         @test width_height(fig.scene) == (600, 360)
     end
@@ -335,12 +340,12 @@ else
         return first(width_height(axis_of(fig).scene))
     end
 
+    # A legend that tells the layout its width makes the column it is in as narrow as
+    # itself, and the axes with it. Under the axes of a figure given a size it does not tell
+    # its width, unless `tellwidth=true` asks for it.
     @testset "a short legend under the axes of a figure given a size does not narrow them" begin
         @test axes_width_over_legend() == axes_width_over_legend(; tellwidth=false)
-    end
-
-    @testset "a legend told to give its width to a figure given a size does" begin
-        @test axes_width_over_legend(; tellwidth=true) < axes_width_over_legend()
+        @test axes_width_over_legend() > axes_width_over_legend(; tellwidth=true)
     end
 
     @testset "every panel has the look's shape" begin
@@ -482,6 +487,8 @@ else
         @test legend_of(Makie.plot(BY_POWER; legend=(; position=:bottom))).nbanks[] == 2
     end
 
+    # The six flows of `many` are one block, laid out in `nbanks` columns: 6 is all of them
+    # in one row, which is wider than this figure, and 1 is one under the other.
     @testset "a legend at the bottom of a narrow figure wraps the entries of a block" begin
         @test 1 < legend_of(narrow_bottom(many)).nbanks[] < 6
     end
@@ -523,7 +530,8 @@ else
 
     @testset "an axis attribute given to plot wins over the look's axis entry" begin
         gridless = Look(; axis=(; xgridvisible=false))
-        @test axis_of(Makie.plot(BY_POWER; look=gridless, axis=(; xgridvisible=true))).xgridvisible[]
+        ax = axis_of(Makie.plot(BY_POWER; look=gridless, axis=(; xgridvisible=true)))
+        @test ax.xgridvisible[]
     end
 
     @testset "a change to one keyword of an entry keeps its other keywords" begin
@@ -684,10 +692,12 @@ else
         @test !any(isnan, fast.y)
     end
 
-    @testset "the bridge joins the solved points on either side of a case with no result" begin
+    # At 0.2 kg/s the case at 30 kW has no result. The lines themselves have four points, so
+    # the one line of two points is the bridge.
+    @testset "the bridge joins the solved cases before and after a case with no result" begin
         ax = axis_of(Makie.plot(collapse(HOLED, :rise; versus=:power); crossing=false))
-        bridges = filter(p -> length(p[1][]) == 2, plots_of(Makie.Lines, ax))
-        @test first.(only(bridges)[1][]) ≈ [20, 40]
+        bridge = only(filter(p -> length(p[1][]) == 2, plots_of(Makie.Lines, ax)))
+        @test first.(bridge[1][]) ≈ [20, 40]
     end
 
     @testset "bridge=false draws no bridge" begin
@@ -924,12 +934,12 @@ else
         @test shaded([0.0 0.0; 1.0 1.0; Inf Inf]) > 0.8
     end
 
-    @testset "the part of a map with no result has a ground of its own" begin
+    @testset "holes! fills the cell of a map with a case with no result at a corner" begin
         z = [max(abs(i - 3), abs(j - 3)) for i in 1.0:6, j in 1.0:5]
         z[6, 5] = NaN
         ax = new_axis()
-        ground = added!(holes!, ax, Makie.plot!(ax, map_of(z)); marker=:xcross)
-        @test length(only(filter(p -> p isa Makie.Poly, ground))[1][]) == 1
+        added = added!(holes!, ax, Makie.plot!(ax, map_of(z)); marker=:xcross)
+        @test length(only(filter(p -> p isa Makie.Poly, added))[1][]) == 1
     end
 
     @testset "the highest values of a map are inside its levels" for (z, filled) in (

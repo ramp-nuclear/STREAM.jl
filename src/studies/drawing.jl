@@ -179,8 +179,8 @@ function across_hole! end
 """
     holes!(ax, drawn; color, marker, markersize)
 
-Show the part of a map with no result as a ground of `color`: every cell of the grid with such a
-case at a corner. `marker`, such as `:xcross`, also marks each of those cases. It draws
+Fill the part of a map with no result with `color`: every cell of the grid with such a case at a
+corner. `marker`, such as `:xcross`, also marks each of those cases. It draws
 nothing on any other figure, where the `bridge` layer of `plot` crosses such a case.
 """
 function holes! end
