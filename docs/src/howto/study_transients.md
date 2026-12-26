@@ -189,8 +189,8 @@ no result at the times after it.
 
 With `uncertainties`, as in [Judge a study on its uncertainty](study_uncertainty.md), the outputs
 carry a band at every time. That needs a run without callbacks, since the time of a trip has no
-derivative to carry it. Bands along time are for models without point kinetics for now. Unlike
-one without them, a run that fails midway has no result at any time.
+derivative to carry it. Unlike a run without uncertainties, one that fails midway has no
+result at any time.
 
 ## Find the power a transient allows
 
