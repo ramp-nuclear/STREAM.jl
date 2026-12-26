@@ -541,16 +541,12 @@ end
         ramp = build_loop(; n=5, T_wall=wall)
         op = [ramp.T_wall_callable => wall]
         steady = solve_steady(ramp, op)
-        run = @test_logs (:warn,) solve_transient(ramp, steady, 0.0:0.25:1.0; overrides=op)
+        warning = r"ch\.T_wall_outer\[\d\] = 400\.0 °C is outside .*, first at 0\.25 s\."
+        run = @test_logs (:warn, warning) solve_transient(ramp, steady, 0.0:0.25:1.0;
+                                                          overrides=op)
         rows = domain_report(run, ramp)
         @test getproperty.(rows, :time) == fill(0.25, 5)
         @test getproperty.(rows, :value) ≈ fill(400.0, 5)
-
-        @testset "and its solve warns of the farthest, with that time" begin
-            warning = r"ch\.T_wall_outer\[\d\] = 400\.0 °C is outside .*, first at 0\.25 s\."
-            @test_logs (:warn, warning) solve_transient(ramp, steady, 0.0:0.25:1.0;
-                                                        overrides=op)
-        end
     end
 
     @testset "below the range, the coolant temperature is listed with the wall" begin
@@ -558,6 +554,33 @@ end
         rows = domain_report((@test_logs (:warn,) solve_steady(cold)), cold)
         @test getproperty.(rows, :variable) == [fill(:T, 5); fill(:T_wall_outer, 5)]
         @test getproperty.(rows, :value) ≈ fill(-5.0, 10)
+    end
+end
+
+@testset "a solution outside the coolant's validity is returned as failed" begin
+    @test solve_steady(build_loop(; n=5)).retcode == ReturnCode.Success
+
+    hot = build_loop(; n=5, T_wall=500.0)
+    steady = @test_logs (:warn,) solve_steady(hot)
+    @test steady.retcode == ReturnCode.Failure
+    times = 0.0:0.5:1.0
+    @test (@test_logs (:warn,) solve_transient(hot, steady, times)).retcode ==
+          ReturnCode.Failure
+
+    @testset "a solve that failed keeps its own return code" begin
+        stopped = @test_logs (:warn,) match_mode=:any solve_transient(hot, steady, times;
+                                                                      maxiters=1)
+        @test stopped.retcode == ReturnCode.MaxIters
+    end
+
+    @testset "with `save_idxs=nothing` every unknown is saved, and the run is checked" begin
+        run = @test_logs (:warn,) solve_transient(hot, steady, times; save_idxs=nothing)
+        @test run.retcode == ReturnCode.Failure
+    end
+
+    @testset "a run that saves only some unknowns is not checked" begin
+        part = @test_logs solve_transient(hot, steady, times; save_idxs=[1])
+        @test part.retcode == ReturnCode.Success
     end
 end
 

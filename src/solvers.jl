@@ -32,8 +32,9 @@ An operating point is ModelingToolkit's single map over both unknowns and parame
 - `reltol`: relative tolerance (default 1e-6)
 
 A solution with a channel temperature outside its coolant's
-[`validity`](@ref STREAM.Substances.validity) is returned with a warning naming the one farthest
-outside. [`Thresholds.domain_report`](@ref STREAM.Thresholds.domain_report) lists them all.
+[`validity`](@ref STREAM.Substances.validity) is returned with the return code `Failure` and a
+warning naming the temperature farthest outside.
+[`Thresholds.domain_report`](@ref STREAM.Thresholds.domain_report) lists them all.
 
 # Returns
 A steady-state solution. Index it with the variables of `ssys`, `sol[ssys.component.variable]`,
@@ -61,30 +62,33 @@ end
 """
     _checked(sol, ssys) -> sol
 
-`sol`, after the checks [`solve_steady`](@ref) and [`solve_transient`](@ref) make of a
-solution before returning it: a warning when a channel temperature lies outside its coolant's
-validity.
+`sol`, after the check [`solve_steady`](@ref) and [`solve_transient`](@ref) make of a solution
+before returning it. One with a channel temperature outside its coolant's validity is returned
+with a warning, and with the return code `Failure` in place of a successful one. A solve that
+failed keeps its own code.
 """
 function _checked(sol, ssys)
-    _warn_outside_validity(sol, ssys)
-    return sol
+    rows = Thresholds.domain_report(sol, ssys)
+    isempty(rows) && return sol
+    _warn_outside_validity(rows)
+    SciMLBase.successful_retcode(sol) || return sol
+    return SciMLBase.solution_new_retcode(sol, ReturnCode.Failure)
 end
 
 """
-    _warn_outside_validity(sol, ssys)
+    _warn_outside_validity(rows)
 
-Warn when `sol` holds a temperature outside the validity of its channel's coolant, naming the
-one farthest outside, and for a transient the first saved time it is outside at.
+Warn of the temperature farthest outside its coolant's validity among `rows`, the rows of a
+[`Thresholds.domain_report`](@ref STREAM.Thresholds.domain_report), and for a transient of the
+first saved time it is outside at.
 """
-function _warn_outside_validity(sol, ssys)
-    rows = Thresholds.domain_report(sol, ssys)
-    isempty(rows) && return
+function _warn_outside_validity(rows)
     (; site, variable, cell, time, value, validity) =
         argmax(row -> Thresholds._excursion(row.validity, row.value), rows)
     since = isnothing(time) ? "" : ", first at $time s"
     @warn "$site.$variable[$cell] = $(round(value; sigdigits=5)) °C is outside the " *
           "$(first(validity)) to $(last(validity)) °C its coolant's properties hold over" *
-          "$since. " *
+          "$since. A solution outside it is not returned as successful. " *
           "Thresholds.domain_report lists all $(length(rows)) such temperatures"
 end
 
@@ -162,8 +166,9 @@ interpolant between them can stray well past the tolerance: a draining pool's le
 0.5 m that way. `tstops` passed by the caller are kept alongside.
 
 A solution with a channel temperature outside its coolant's
-[`validity`](@ref STREAM.Substances.validity) at a saved time is returned with a warning, as
-[`solve_steady`](@ref) gives.
+[`validity`](@ref STREAM.Substances.validity) at a saved time is returned with the return
+code `Failure` and a warning, as [`solve_steady`](@ref) returns one. A run that `save_idxs`
+saves only some unknowns of is not checked.
 
 # Returns
 `SciMLBase.ODESolution`. Access time-dependent results via `sol[ssys.component.variable, :]`.
@@ -179,7 +184,8 @@ function solve_transient(
     prob = ODEProblem(ssys, op, tspan; warn_initialize_determined=false, init...)
     sol = solve(prob, solver; saveat=t, callback=callbacks, initializealg,
                 merge(values(kwargs), _saved_steps(prob, t, kwargs))...)
-    return _checked(sol, ssys)
+    # an unknown `save_idxs` left out reads as its starting value
+    return isnothing(sol.saved_subsystem) ? _checked(sol, ssys) : sol
 end
 
 """

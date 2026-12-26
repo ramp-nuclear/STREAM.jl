@@ -131,8 +131,10 @@ Past their range the fits bend, some of them through zero, and a steady solve th
 there could settle on a state that balances only because of it. The three-argument form,
 `μ(H2O, 600.0, ATM)`, is the fit as published, at any temperature.
 
-A solution with a temperature outside the range was solved with held properties there.
-[`solve_steady`](@ref) and [`solve_transient`](@ref) warn of it, and
+A solution with a temperature outside the range was solved with held properties there, so it
+does not describe the model at those temperatures. [`solve_steady`](@ref) and
+[`solve_transient`](@ref) return it with the return code `Failure` and a warning that names
+the temperature farthest outside, and
 [`Thresholds.domain_report`](@ref) lists every such coolant and wall temperature in the
 channels of a steady or transient solution, by channel and cell:
 

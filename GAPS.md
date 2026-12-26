@@ -252,7 +252,7 @@ What remains:
   state outside them, so its fits are still read there. Here the two-argument property forms
   hold at the edge, since past it the fits bend and cross zero and a steady solve could settle
   on a state that balanced only for that reason. `Thresholds.domain_report` is the report, and
-  `solve_steady` and `solve_transient` warn.
+  `solve_steady` and `solve_transient` warn and return such a solution as failed.
 - **A transient steps onto every saved time.** Python's solver reads the saved values off its
   interpolant, which strays inside a long implicit step: 0.5 m on a draining pool level.
   `solve_transient` passes the saved times as `tstops`, so every saved value is one the solver
