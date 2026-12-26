@@ -26,6 +26,82 @@ The quantity whose name in the table is `column`.
 _quantity(a::AbstractAnswer, column) =
     a.quantities[findfirst(q -> _column(q) === column, a.quantities)]
 
+_label(s::Sweep, key) = _lookup(s.labels, key, Label(_fullname(key)))
+_limit(s::Sweep, key) = _lookup(s.limits, key, nothing)
+
+"""
+    _describe(study, pairs) -> String
+
+Parameters at their values in words, such as `Mass flow = 0.3 kg/s`.
+"""
+_describe(s::Sweep, pairs) =
+    join(("$(_label(s, p).text) = $(_in_unit(_label(s, p), v; given=true))" for (p, v) in pairs),
+         ", ")
+
+"""
+    _dimension(study, parameter) -> Int
+
+Which dimension of the sweep `parameter` is.
+"""
+function _dimension(s::Sweep, parameter)
+    d = findfirst(p -> _same(p, parameter), s.parameters)
+    isnothing(d) || return d
+    swept = isempty(s.parameters) ? "nothing is swept" :
+            "the sweep has " * join(_fullname.(s.parameters), ", ")
+    throw(ArgumentError("$(_fullname(parameter)) is not swept; $swept"))
+end
+
+"""
+    _fixed(study, at) -> Dict{Int,Int}
+
+The level each dimension named in `at` is held at.
+"""
+_fixed(s::Sweep, at) = Dict(map(_pairs(at)) do (p, value)
+    d = _dimension(s, p)
+    k = something(findfirst(==(value), s.levels[d]), findfirst(≈(value), s.levels[d]),
+                  Some(nothing))
+    isnothing(k) && throw(ArgumentError(
+        "$(_fullname(p)) = $value was not solved; its values are " *
+        join(_exactly.(s.levels[d]), ", ")))
+    d => k
+end)
+
+"""
+    _cases(study, at) -> (solved, holes)
+
+The indices of the cases `at` selects.
+"""
+function _cases(s::Sweep, at)
+    fixed = _fixed(s, at)
+    chosen = [I for I in CartesianIndices(s.solutions) if all(I[d] == k for (d, k) in fixed)]
+    return filter(I -> !_ishole(s, I), chosen), filter(I -> _ishole(s, I), chosen)
+end
+
+"""
+    _read(study, I, quantity, sigma) -> NamedTuple
+
+A quantity in the solved case `I`: its `nominal` value, the `lower` and `upper` edges of its
+band, and `inner_lower` and `inner_upper`, the edges of the systematic part alone. The band is
+the systematic part plus `sigma` standard deviations, and closes onto the nominal value for a
+quantity with no uncertainty.
+"""
+function _read(s::Sweep, I, q::Symbol, sigma)
+    isnothing(s.outputs[I]) && throw(ArgumentError(
+        "there is no output $q: outputs come from the output keyword of sweep"))
+    haskey(s.outputs[I], q) || throw(ArgumentError(
+        "the sweep has no output $q; it has $(join(keys(s.outputs[I]), ", "))"))
+    out = s.outputs[I][q]
+    s.banded || return _exact(out)
+    return _band(out.nominal, out.sys, sigma .* out.stat)
+end
+_read(s::Sweep, I, q::Function, _) = _exact(q(s.solutions[I]))
+_read(s::Sweep, I, q, _) = _exact(s.solutions[I][q])
+
+_exact(v) = _band(v, zero(v), zero(v))
+_band(v, systematic, random) =
+    (; nominal=v, lower=v .- systematic .- random, upper=v .+ systematic .+ random,
+     inner_lower=v .- systematic, inner_upper=v .+ systematic)
+
 """
     Profile
 

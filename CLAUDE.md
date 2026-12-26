@@ -174,8 +174,10 @@ src/
                             # measurements stub
     sampling.jl             # monte_carlo
   studies/
-    sweep.jl                # sweep, its limits, labels and holes
-    answers.jl              # profile, collapse, field and the tables they return
+    labels.jl               # Label, and how keys and numbers are named and printed
+    limits.jl               # Limit, at_least, at_most, issafe
+    sweep.jl                # Sweep, sweep, holes and merge
+    answers.jl              # how a case is read; profile, collapse, field and their tables
     required.jl             # required, binding, crossings
     drawing.jl              # the names the Makie extension gives methods to, documented
 ext/
