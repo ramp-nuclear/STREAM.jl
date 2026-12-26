@@ -164,23 +164,23 @@ else
         @test length(only(legend_blocks(draw(BY_POWER; color=:flow))).elements) == 2
     end
 
-    channels(drawn) = [s.channel => s.column for s in drawn.styles]
+    told_apart(drawn) = [d.attribute => d.column for d in drawn.distinctions]
     # The rise and the wall in one unit, so that they share an axis.
     same_unit = given_sweep(plate, POWERS, FLOWS; limits=LIMITS,
                             labels=[:rise => Label("Rise", "K"), :wall => Label("Wall", "K")])
     alike = collapse(same_unit, :rise, :wall; versus=:power)
 
-    @testset "what varies between the lines takes the next free channel" begin
-        @test channels(draw(alike)) == [:color => :quantity, :linestyle => :flow]
+    @testset "the quantity is told apart by color and the flow by line style without asking" begin
+        @test told_apart(draw(alike)) == [:color => :quantity, :linestyle => :flow]
     end
 
-    @testset "a channel that is named takes the parameter named" begin
-        @test channels(draw(alike; color=:flow)) ==
+    @testset "a parameter named on color leaves the line style to the quantity" begin
+        @test told_apart(draw(alike; color=:flow)) ==
               [:color => :flow, :linestyle => :quantity]
     end
 
     @testset "a parameter on col is not told apart on the lines" begin
-        @test :flow ∉ last.(channels(draw(alike; col=:flow)))
+        @test :flow ∉ last.(told_apart(draw(alike; col=:flow)))
     end
 
     @testset "quantities of different units on one axis are an error" begin

@@ -4,31 +4,41 @@
 `plot` and `plot!` for the answers of [`Studies`](@ref STREAM.Studies), and the layers they are
 made of, loaded with a Makie backend such as CairoMakie.jl.
 
-`plot(answer)` makes a figure in four steps, all in `plot.jl`:
+The words a reader of a figure meets, such as case, limit, crossing, band, bridge and layer,
+are defined in [The words of a study](@ref study-words). The files here use them, and the
+words below, which only the code needs.
 
-1. It splits the answer's rows into panels, one axis each: a single panel, or one for each
+A figure is one of three kinds, by its answer:
+
+- A figure of lines, for a `Profile`, a `Collapsed` against one parameter and a `Required`
+  (`lines.jl`).
+- A map, for a `Collapsed` against two parameters: filled contours of the value over the two
+  (`surfaces.jl`).
+- A field, for a `Field`: the cells of a solid, each colored by its value (`surfaces.jl`).
+
+`plot(answer)` makes a figure in five steps, all in `plot.jl`:
+
+1. It makes the figure's `Look`, the look it is given with the changes its keywords make
+   (`look.jl`). Everything below reads its colors and sizes from that one value.
+2. It splits the answer's rows into panels, one axis each: a single panel, or one for each
    value of the parameter, or quantity, that `col` names.
-2. In each axis `plot!` draws the body of the figure and returns a `Drawn`, which records what
-   was drawn in the units of the axes. The body of a `Profile`, of a `Collapsed` against one
-   parameter and of a `Required` is lines (`lines.jl`), that of a `Collapsed` against two
-   parameters a filled contour map, and that of a `Field` the cells of the solid
-   (`surfaces.jl`).
-3. Each layer then reads the `Drawn`, so that it agrees with the body, adds its marks to the
-   axis, and writes its legend entries into the `Drawn`'s notes.
-4. It adds a color bar, for a map or a field, and one legend for all the panels. The legend is
-   made of blocks, each a titled group of entries: one for each parameter the lines are told
-   apart by, then one for the notes of every layer.
+3. In each axis `plot!` draws the body of the figure, which is its lines, its contours or its
+   cells, and returns a `Drawn`.
+4. Each layer the look shows then reads the `Drawn`, so that it agrees with the body, adds its
+   marks to the axis, and leaves its notes in the `Drawn`.
+5. It adds a color bar, for a map or a field, and one legend for all the panels.
 
-The words the code uses:
+The words of the code:
 
-- A layer is one part of a figure that a keyword of `plot` leaves out, draws or changes, such as
-  `limit`, `shade` or `bridge`. Its settings are its entry in the look (`look.jl`), merged with
-  the changes the keyword gives.
-- A channel is a way to tell lines apart, `:color`, `:linestyle` or `:marker`. A style gives
-  each value of one column of the rows one value of one channel.
-- A hole is a case of the sweep with no result. A line has a `NaN` there, which breaks it, and
-  the bridge is the dotted line the `bridge` layer draws across it, between the solved points on
-  either side.
+- A `Drawn` is the record of what `plot!` drew in one axis, in the units of the axes:
+  `DrawnLines`, `DrawnMap` or `DrawnField`. It keeps the answer and the look.
+- The settings of a layer are its entry in the look, with its widths and sizes multiplied by
+  the look's `scale`, as `_settings` gives them.
+- A `Distinction` says how the lines that differ in one column of the rows are told apart: by
+  one attribute of a line, its color, its line style or its marker.
+- A note is a legend entry that a layer leaves in a `Drawn`: a mark and its text.
+- A legend block is a titled group of legend entries. The legend has one for each column the
+  lines are told apart by, then one for the notes.
 """
 module STREAMMakieExt
 

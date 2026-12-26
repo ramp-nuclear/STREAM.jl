@@ -76,6 +76,29 @@ Here `s` is a parameter the answer leaves free.
 [Change how a study's figure looks](../howto/study_figures.md) shows most of these at work, and
 [the figures' entries](@ref study-figures) list every part of a figure and what it takes.
 
+## [The words of a study](@id study-words)
+
+| Word | What it means |
+|:---|:---|
+| study | a [`Sweep`](@ref STREAM.Studies.Sweep): the model, the values swept, and the solution of every case |
+| case | one combination of the swept values, solved once |
+| case with no result, or hole | a case whose solve failed, or that `check` turned down. [`holes`](@ref STREAM.Studies.holes) lists them |
+| quantity | something read from a solution: a key of the sweep's outputs, a variable, or a function of the solution |
+| limit | a value a quantity must stay [`at_least`](@ref STREAM.Studies.at_least) or [`at_most`](@ref STREAM.Studies.at_most). The side it must stay on is safe, the other unsafe |
+| answer | what a question returns: a table, which `plot` draws |
+| profile | a quantity cell by cell, with a line for each case |
+| curve | every case reduced to one number and drawn against one parameter: a [`collapse`](@ref STREAM.Studies.collapse) with one `versus` |
+| map | the same against two parameters, as filled contours |
+| field | a quantity over the cells of a solid |
+| required | the value of one parameter at which a quantity meets its limit, against another parameter |
+| binding | of several limits, the one met first |
+| crossing | a place where a curve meets its limit, read off a straight line between the cases on either side |
+| band | the range around a value from the uncertainties declared in the sweep: their systematic part plus `sigma` standard deviations of the statistical part, on either side |
+| bridge | the dotted line a figure draws across a case with no result, between the solved cases on either side |
+| layer | one thing a figure draws, such as the lines, the limit or the legend. A keyword of `plot` leaves it out, draws it or changes it |
+| look | the colors, the sizes and the settings of every layer that a figure is drawn with: a [`Look`](@ref STREAM.Studies.Look) |
+| told apart | lines that differ in a parameter, or in the quantity, are told apart by their color, their line style or their marker |
+
 ## The module
 
 ```@docs

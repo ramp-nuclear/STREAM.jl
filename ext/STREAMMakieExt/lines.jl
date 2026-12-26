@@ -1,28 +1,32 @@
 """
     DrawnLines
 
-What [`_draw!`](@ref) drew in one axis for a `Profile`, a `Collapsed` against one parameter or a
-`Required`: the `answer`, the `rows` of it in this panel, and the axes' labels `x` and `y`.
+What [`_draw!`](@ref) drew in one axis for a figure of lines, that of a
+[`Profile`](@ref STREAM.Studies.Profile), of a [`Collapsed`](@ref STREAM.Studies.Collapsed)
+against one parameter or of a [`Required`](@ref STREAM.Studies.Required): the `answer`, the
+`rows` of it in this panel, and the axes' labels `x` and `y`.
 
 Each of `lines` is one curve, a `NamedTuple` whose points are in the units of the axes and in
 order of `x`:
-- `x`, `y`: the points. `y` is `NaN` where there is no point: a case with no result, a row of a
-  `Required` that is `:mixed` or has no `value`
-- `failed`: for each point, whether it is missing because its case gave no result. The bridge
-  crosses only those
-- `lower`, `upper`, `inner_lower`, `inner_upper`: the edges of the band at each point, when the
-  rows have them
+- `x`, `y`: the points. `y` is `NaN` where there is no point: a case with no result, or a row
+  of a `Required` with no one `value`, since its limit is met nowhere in the solved range or
+  more than once
+- `failed`: for each point, whether it is missing because its case gave no result. The
+  `bridge` layer crosses only those
+- `lower`, `upper`, `inner_lower`, `inner_upper`: the edges of the uncertainty band at each
+  point and of its systematic part, when the rows have them
 - `color`, `linestyle`, `marker`: what it is drawn with
 - `quantity`: the column of its quantity, and `rows`, the rows it was made from
 
-`styles` holds what the lines are told apart by, as [`_styles`](@ref) returns it, `look` the
-[`Look`](@ref) they are drawn with, and `notes` the legend entries of the layers drawn so far.
+`distinctions` holds the [`Distinction`](@ref)s that tell the lines apart, `look` the
+[`Look`](@ref STREAM.Studies.Look) they are drawn with, and `notes` the legend entries of the
+layers drawn so far.
 """
 struct DrawnLines{A<:AbstractAnswer} <: Drawn
     answer::A
     rows::Vector{NamedTuple}
     lines::Vector
-    styles::Vector
+    distinctions::Vector
     x::Label
     y::Label
     look::Look
@@ -32,17 +36,17 @@ end
 """
     _draw!(ax, answer, rows, col, look; color, linestyle, marker) -> DrawnLines
 
-The body of a figure of lines, which `plot!` draws for every answer that is not a map or a
-field: the `band` layer behind, then the `bridge`, then the `lines`, each where the look shows
-it. `color`, `linestyle` and `marker` are the parameters the lines are told apart by, as `plot`
-takes them.
+Draw a figure of lines into an axis: behind, the uncertainty band of each line (the `band`
+layer), then a dotted line across each case with no result (the `bridge` layer), then the lines
+themselves (the `lines` layer), each where the look shows it. `color`, `linestyle` and `marker`
+choose what tells the lines apart, as [`_distinctions`](@ref) says.
 """
 function _draw!(ax, a, rows, col, look; color, linestyle, marker)
-    styles = _styles(a, col, look; color, linestyle, marker)
+    distinctions = _distinctions(a, col, look; color, linestyle, marker)
     x, y = _axes(a)
     plain = look.bridge.visible && look.bridge.plain
-    d = DrawnLines(a, rows, _make_lines(a, rows, styles, x, y, look, plain), styles, x, y,
-                   look, Pair{Any,String}[])
+    lines = _make_lines(a, rows, distinctions, x, y, look, plain)
+    d = DrawnLines(a, rows, lines, distinctions, x, y, look, Pair{Any,String}[])
     look.band.visible && _band!(ax, d)
     look.bridge.visible && _bridge!(ax, d)
     look.lines.visible && _lines!(ax, d)
@@ -69,80 +73,107 @@ _isbinding(_) = false
 _isbinding(a::Required) = length(a.quantities) > 1 && allunique(_case_columns.(a.rows))
 
 """
-    _styles(answer, col, look; color, linestyle, marker) -> Vector{NamedTuple}
+    Distinction
 
-What the lines of an answer are told apart by, one `(; channel, column, levels, values)` for
-each channel in use: the `channel`, `:color`, `:linestyle` or `:marker`, gives each of the
-`levels` of `column` one of its `values`.
+How the lines that differ in one column of the rows are told apart. The column is a swept
+parameter, or `:quantity` where the figure draws several quantities. Lines with different
+values in `column` are drawn with different values of one `attribute` of a line, `:color`,
+`:linestyle` or `:marker`: a line whose value is `values[n]` is drawn with `drawn_with[n]`.
+With the flow on color, `values` holds the flows swept and `drawn_with` a color for each.
 
-A channel `plot` names takes the column named. Every other column that varies between the rows
-takes the next free channel, in the order color, line style, marker, unless the figure shows it
-some other way: on the x axis, by panel through `col`, or, on the answer of `binding`, by the
-color of each point. When line style is still free, it tells apart the column color does too,
-as [`_paired`](@ref) says.
+The legend has a block for each column, which shows each of its values beside what it is
+drawn with.
+"""
+struct Distinction
+    attribute::Symbol
+    column::Symbol
+    values::Vector
+    drawn_with::Vector
+end
+
+"""
+    _tell_apart(answer, look, attribute, column) -> Distinction
+
+Tell apart by `attribute` the values `column` has in the rows of an answer, in order, or for
+quantities as they were asked for. Each takes the next of what the look has for the attribute,
+as [`_choices`](@ref) gives it.
 
 # Throws
-- `ArgumentError`: when two channels name one parameter, or more columns vary than there are
-  channels left to tell them apart
+- `ArgumentError`: when the column has more values than the look has for the attribute
 """
-function _styles(a, col, look; asked...)
-    shown = [_x_column(a); isnothing(col) ? [] : _told_by(a, col);
+function _tell_apart(a, look, attribute, column)
+    values = unique(getproperty.(a.rows, column))
+    column === :quantity || sort!(values)
+    choices = _choices(look, Val(attribute), column, length(values))
+    length(choices) < length(values) && throw(ArgumentError(
+        "$column has $(length(values)) values and the look has $(length(choices)) to tell " *
+        "them apart by $attribute: put $column on color, which shades a number, or on col"))
+    return Distinction(attribute, column, values, choices[eachindex(values)])
+end
+
+"""
+    _distinctions(answer, col, look; color, linestyle, marker) -> Vector{Distinction}
+
+Choose what tells the lines of an answer apart: a [`Distinction`](@ref) for each column whose
+values differ between the lines.
+
+`color`, `linestyle` and `marker` each name the column that attribute tells apart, or are
+`nothing`. A column that differs between the lines and is not named takes the first attribute
+left over, in the order color, line style, marker. Three columns need no attribute, since the
+figure already keeps their values apart: the one along the x axis, the one `col` gives a
+panel for each value of, and, on the answer of [`binding`](@ref STREAM.Studies.binding), the
+quantity, which colors each point of the one line.
+
+While no column takes the line style, the column on color takes it as well, as
+[`_paired`](@ref) says.
+
+# Throws
+- `ArgumentError`: when two attributes name one column, or more columns differ than there are
+  attributes left over
+"""
+function _distinctions(a, col, look; asked...)
+    apart = [_x_column(a); isnothing(col) ? [] : _told_by(a, col);
              _isbinding(a) ? :quantity : []]
-    varies(c) = haskey(first(a.rows), c) && !allequal(getproperty.(a.rows, c))
-    named = Pair{Symbol,Symbol}[channel => _told_by(a, key) for (channel, key) in asked
+    differs(c) = haskey(first(a.rows), c) && !allequal(getproperty.(a.rows, c))
+    named = Pair{Symbol,Symbol}[attribute => _told_by(a, key) for (attribute, key) in asked
                                 if !isnothing(key)]
     allunique(last.(named)) ||
         throw(ArgumentError("color, linestyle and marker each take a parameter of their own"))
-    free = [channel for (channel, key) in asked if isnothing(key)]
-    untold = filter(c -> varies(c) && !(c in shown) && !(c in last.(named)),
-                    [:quantity; _column.(a.study.parameters)])
-    length(untold) > length(free) && throw(ArgumentError(
-        "$(join(untold, ", ")) vary between the lines, more than color, linestyle and marker " *
-        "can tell apart: put one on col, or fix it with at"))
-    styles = [_style(a, look, channel, column)
-              for (channel, column) in [named; free[eachindex(untold)] .=> untold]]
-    return [styles; _paired(styles, look)]
+    left_over = [attribute for (attribute, key) in asked if isnothing(key)]
+    unnamed = filter(c -> differs(c) && !(c in apart) && !(c in last.(named)),
+                     [:quantity; _column.(a.study.parameters)])
+    length(unnamed) > length(left_over) && throw(ArgumentError(
+        "$(join(unnamed, ", ")) vary between the lines, more than color, linestyle and " *
+        "marker can tell apart: put one on col, or fix it with at"))
+    distinctions = [_tell_apart(a, look, attribute, column) for (attribute, column) in
+                    [named; left_over[eachindex(unnamed)] .=> unnamed]]
+    return [distinctions; _paired(distinctions, look)]
 end
 
 """
-    _paired(styles, look) -> Vector{NamedTuple}
+    _paired(distinctions, look) -> Vector{Distinction}
 
-The style that gives the levels of the column color tells apart a line style each as well,
-so that they can be told apart without their colors. The `n`th level also takes the `n`th of
-the look's `color_linestyles`, cycling. There is none when line style is taken, or when color
-is not in use.
+A second [`Distinction`](@ref) of the column that color tells apart, by line style, so that
+its lines can still be told apart where the colors cannot, as in a gray print. The `n`th value
+takes the `n`th of the look's `color_linestyles`, and they start again when they run out. It
+is empty when a column has the line style already, or when none has color.
 """
-function _paired(styles, look)
-    k = findfirst(s -> s.channel === :color, styles)
-    (isnothing(k) || any(s -> s.channel === :linestyle, styles)) && return []
-    (; column, levels) = styles[k]
+function _paired(distinctions, look)
+    k = findfirst(d -> d.attribute === :color, distinctions)
+    (isnothing(k) || any(d -> d.attribute === :linestyle, distinctions)) && return []
+    (; column, values) = distinctions[k]
     linestyles = look.color_linestyles
-    return [(; channel=:linestyle, column, levels,
-             values=[linestyles[mod1(n, length(linestyles))] for n in eachindex(levels)])]
+    return [Distinction(:linestyle, column, values,
+                        [linestyles[mod1(n, length(linestyles))] for n in eachindex(values)])]
 end
 
 """
-    _style(answer, look, channel, column) -> NamedTuple
+    _choices(look, Val(attribute), column, n) -> Vector
 
-One entry of [`_styles`](@ref): the values of `column` in the rows, sorted unless they are
-quantities, and the value of `channel` each one is drawn with.
-"""
-function _style(a, look, channel, column)
-    levels = unique(getproperty.(a.rows, column))
-    column === :quantity || sort!(levels)
-    choices = _choices(look, Val(channel), column, length(levels))
-    length(choices) < length(levels) && throw(ArgumentError(
-        "$column has $(length(levels)) values and the look has $(length(choices)) to tell them " *
-        "apart by $channel: put $column on color, which shades a number, or on col"))
-    return (; channel, column, levels, values=choices[eachindex(levels)])
-end
-
-"""
-    _choices(look, Val(channel), column, n) -> Vector
-
-The values the look offers a channel: its line styles, its markers, or colors. Quantities take
-the palette, and `n` values of a parameter a [`_ramp`](@ref) of `n` colors, so that their order
-shows.
+What the look has to draw the values of a column with, for one attribute: its `linestyles`,
+its `markers`, or colors. The colors of quantities are the look's `palette`, whose colors have
+no order. Those of the `n` values of a parameter are `n` steps along the look's `ramp`, as
+[`_ramp`](@ref) takes them, so that a higher value has a later color.
 """
 _choices(look, ::Val{:linestyle}, _, _) = look.linestyles
 _choices(look, ::Val{:marker}, _, _) = look.markers
@@ -152,8 +183,10 @@ _choices(look, ::Val{:color}, column, n) =
 """
     _binder_color(drawn, row_or_quantity) -> color
 
-The palette color of a quantity, by its place in the answer's quantities. On the answer of
-`binding` it shows which quantity binds at a point.
+The color that stands for a quantity on the figure of [`binding`](@ref STREAM.Studies.binding),
+whose answer is one line with each point colored by the quantity that binds there, the one
+whose limit is met first. The `n`th quantity of the answer has the `n`th color of the look's
+`palette`, and the colors start again when they run out.
 """
 _binder_color(d, row) = _binder_color(d, row.quantity)
 function _binder_color(d, quantity::Symbol)
@@ -163,22 +196,23 @@ function _binder_color(d, quantity::Symbol)
 end
 
 """
-    _make_lines(answer, rows, styles, x, y, look, plain) -> Vector{NamedTuple}
+    _make_lines(answer, rows, distinctions, x, y, look, plain) -> Vector{NamedTuple}
 
-The rows as the lines of a [`DrawnLines`](@ref): one for each combination of the styles'
-levels, with its points in the units of the axes `x` and `y`. A case of a `Collapsed` with no
-result is a point with `y` `NaN`, which breaks the line there. With `plain`, such cases are left
-out, as if they had not been swept, and the line runs straight through.
+The rows as the lines of a [`DrawnLines`](@ref): one for each combination of values of the
+columns the `distinctions` tell apart, with its points in the units of the axes `x` and `y`.
+A case of a `Collapsed` with no result is a point with `y` `NaN`, which breaks the line there.
+With `plain`, such cases are left out, as if they had not been swept, and the line runs
+straight through.
 """
-function _make_lines(a, rows, styles, x, y, look, plain)
+function _make_lines(a, rows, distinctions, x, y, look, plain)
     plain && (rows = filter(!_failed, rows))
-    columns = Tuple(unique(s.column for s in styles))
+    columns = Tuple(unique(d.column for d in distinctions))
     line_of(r) = NamedTuple{columns}(r)
     default = _default_style(a, look, allequal(line_of(r) for r in a.rows))
     return map(unique(line_of.(rows))) do line
         mine = sort(filter(r -> line_of(r) == line, rows); by=r -> r[_x_column(a)])
-        style = (; (s.channel => s.values[findfirst(==(line[s.column]), s.levels)]
-                    for s in styles)...)
+        style = (; (d.attribute => d.drawn_with[findfirst(==(line[d.column]), d.values)]
+                    for d in distinctions)...)
         gaps = plain ? Float64[] : _gaps(a, first(mine))
         (; default..., style..., rows=mine, first(mine).quantity,
          _points(a, mine, gaps, x, y)...)
@@ -188,9 +222,9 @@ end
 """
     _default_style(answer, look, alone) -> (; color, linestyle, marker)
 
-What a line is drawn with where no style says otherwise. A `Required`, and a `Profile` that is
-`alone` in its figure, mark every point. The line of a `binding` answer is in ink, since its
-points take the color of what binds.
+What a line is drawn with where no [`Distinction`](@ref) says otherwise. A `Required`, and a
+`Profile` that is `alone` in its figure, mark every point. The line of a `binding` answer is
+in the look's `ink`, since its points take the color of what binds.
 """
 function _default_style(a, look, alone)
     marked = a isa Required || a isa Profile && alone
@@ -201,9 +235,10 @@ end
 """
     _points(answer, rows, gaps, x, y) -> (; x, y, failed, edges...)
 
-The points of one line: its `rows` and a `NaN` at each of the `gaps`, in order along the x
-axis and in the units of the axes. A row of a `Required` that is `:mixed` has no one `value`, so
-its point is `NaN` too, but not `failed`.
+The points of one line: its `rows` and a `NaN` at each of the `gaps`, the places along x where
+a case gave no result, in order along the x axis and in the units of the axes. A row of a
+[`Required`](@ref STREAM.Studies.Required) whose `safe` is `:mixed` meets its limit more than
+once, so it has no one `value`: its point is `NaN` too, but not `failed`.
 """
 function _points(a, rows, gaps, x, y)
     at = [getproperty.(rows, _x_column(a)); gaps]
@@ -262,9 +297,10 @@ end
 """
     _bridge!(ax, drawn)
 
-The `bridge` layer: a straight line across each run of cases with no result, joining the solved
-points on either side. A line is not carried on past its last solved point, and a point missing
-for another reason, such as a `Required` that is `:mixed`, is not bridged.
+The `bridge` layer. A line breaks where cases gave no result, and the bridge is a straight
+dotted line across each break, from the last solved point before it to the first one after.
+A line is not carried on past its last solved point, and a point missing for another reason,
+such as a row of a `Required` that meets its limit more than once, is not bridged.
 """
 function _bridge!(ax, d::DrawnLines)
     (; linestyle, linewidth, alpha) = _settings(d.look, :bridge)
@@ -280,10 +316,12 @@ end
 """
     _band!(ax, drawn)
 
-The `band` layer, on a sweep with uncertainties: the band of each line, a range bar
-`barwidth` wide where it is known at one point alone, and with `split` the systematic part
-inside it. A line whose band has no width is left without one. Where a point has a value and
-no band, as on a `Required` whose edges meet no limit in the solved range, the legend says so.
+The `band` layer, on a sweep with uncertainties: around each line, the band from its `lower`
+to its `upper` value, and with `split` the systematic part of the uncertainty inside it. A
+point whose neighbours along the line have no band has nothing to join its band to, so it gets
+a vertical bar, `barwidth` wide. A line whose band has no width is left without one. Where a
+point has a value and no band, as on a `Required` whose edges meet no limit in the solved
+range, the legend says so.
 """
 function _band!(ax, d::DrawnLines)
     d.answer.study.banded || return
@@ -367,7 +405,7 @@ function _limit_lines(d::DrawnLines, layer)
     filter!(!isnothing ∘ last, limited)
     shared = length(d.answer.quantities) == length(limited) > 1 && allequal(last.(limited))
     by_quantity = layer.color === Makie.automatic && !shared &&
-                  any(s -> s.channel === :color && s.column === :quantity, d.styles)
+                  any(t -> t.attribute === :color && t.column === :quantity, d.distinctions)
     return map(shared ? limited[1:1] : limited) do (quantity, limit)
         name = shared ? "limit" : _result_label(d.answer, quantity).text
         (; limit, y=limit.value * d.y.scale, name,
@@ -468,7 +506,7 @@ everything outside the region is known to be unsafe.
 function _clear_region(d::DrawnLines{<:Required})
     (; answer, rows) = d
     any(r -> isnothing(_drawn_limit(answer, r.quantity)), rows) && _nothing_to_shade()
-    all(s -> s.column === :quantity, d.styles) || throw(ArgumentError(
+    all(t -> t.column === :quantity, d.distinctions) || throw(ArgumentError(
         "the lines differ by more than the quantity, so there is no one unsafe side to shade: " *
         "fix the other parameters with at, or put one on col"))
     sides = unique(r.safe for r in rows if r.safe in (:below, :above))
@@ -646,14 +684,15 @@ function _mark!(ax, d, layer, l, r, y, marker, text; larger=0)
     _note!(d, MarkerElement(; strokecolor=d.look.ink, style..., markersize), text)
 end
 
-# A block for each style, and on a `binding` answer one that names the color of each quantity.
+# A block for each column the lines are told apart by, and on a `binding` answer one that names
+# the color of each quantity.
 function _told_apart(drawn::Tuple{DrawnLines,Vararg{DrawnLines}})
     d = first(drawn)
-    (; answer, styles) = d
-    blocks = [_style_block(d, filter(s -> s.column === column, styles))
-              for column in unique(s.column for s in styles)]
+    (; answer, distinctions) = d
+    blocks = [_legend_block(d, filter(t -> t.column === column, distinctions))
+              for column in unique(t.column for t in distinctions)]
     _isbinding(answer) || return blocks
-    names = unique(r.quantity for d in drawn for r in d.rows)
+    names = unique(r.quantity for panel in drawn for r in panel.rows)
     return [blocks; (; title="binding", texts=[_result_label(answer, q).text for q in names],
                      elements=[MarkerElement(; color=_binder_color(d, q), marker=:circle,
                                              _settings(d.look, :lines).markersize)
@@ -661,27 +700,28 @@ function _told_apart(drawn::Tuple{DrawnLines,Vararg{DrawnLines}})
 end
 
 """
-    _style_block(drawn, styles) -> (; title, elements, texts)
+    _legend_block(drawn, distinctions) -> (; title, elements, texts)
 
-The legend block of the [`_styles`](@ref) of one column: for each level its value, and a line
-or a marker drawn as the styles draw it, in ink where no color is given, with the width, the
-marker size and any color or line style of the `lines` layer. A block of quantities has no
-title.
+The legend block of one column, from the [`Distinction`](@ref)s that tell its values apart: for
+each value, its text beside a line or a marker drawn as the lines with that value are, in ink
+where color tells nothing apart, and with the width, the marker size and any color or line
+style of the `lines` layer. The title is the column's label, and a block of quantities has
+none.
 """
-function _style_block(d, styles)
-    (; column, levels) = first(styles)
+function _legend_block(d, distinctions)
+    (; column, values) = first(distinctions)
     a, (; ink) = d.answer, d.look
     line_attributes = _settings(d.look, :lines)
     (; linewidth, markersize) = line_attributes
     own(keys...) = (; (k => line_attributes[k] for k in keys if haskey(line_attributes, k))...)
-    elements = map(eachindex(levels)) do n
-        given = (; (s.channel => s.values[n] for s in styles)...)
+    elements = map(eachindex(values)) do n
+        given = (; (t.attribute => t.drawn_with[n] for t in distinctions)...)
         haskey(given, :marker) &&
             return MarkerElement(; color=ink, markersize, given..., own(:color)...)
         return LineElement(; color=ink, linewidth, given..., own(:color, :linestyle)...)
     end
     column === :quantity && return (; title="", elements,
-                                    texts=[_result_label(a, q).text for q in levels])
+                                    texts=[_result_label(a, q).text for q in values])
     label = _label(a.study, only(filter(p -> _column(p) === column, a.study.parameters)))
-    return (; title=_axis_text(label), elements, texts=_as_given.(levels .* label.scale))
+    return (; title=_axis_text(label), elements, texts=_as_given.(values .* label.scale))
 end
