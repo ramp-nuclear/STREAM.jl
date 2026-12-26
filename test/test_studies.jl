@@ -194,7 +194,9 @@ end
                      "  no result at cell.fuel.power = 40000, pump.ṁ0 = 0.1: too hot"
 end
 
-@testset "a quantity given as a function is read from each case's solution" begin
+# `hottest` returns the highest wall temperature of a solution, so asking for it gives what
+# reducing the wall temperature by `maximum` gives.
+@testset "a function of the solution is a quantity, with the value it returns in each case" begin
     hottest(sol) = maximum(sol[WALL])
     @test [r.value for r in table(collapse(STUDY, hottest => only; versus=POWER))] ==
           [r.value for r in table(collapse(STUDY, WALL => maximum; versus=POWER))]
@@ -211,7 +213,7 @@ end
     @test size(merge(half([1.0e4]), half([2.0e4])).solutions) == (2,)
 end
 
-@testset "required takes the value to meet as a pair for one quantity" begin
+@testset "for one quantity, equals=quantity => value asks the same as equals=value" begin
     ask(equals) = table(required(STUDY, :rise; solve_for=POWER, versus=FLOW, equals))
     @test ask(:rise => 15.0) == ask(15.0)
 end
@@ -426,13 +428,13 @@ end
     @test_throws ArgumentError call()
 end
 
-@testset "field gives the solid's value in each cell" begin
+@testset "field gives the solid's value in each cell, in the case of a study that at names" begin
     rows = table(field(STUDY, LOOP.cell.fuel; at=[POWER => 2.0e4, FLOW => 0.3]))
     @test [r.value for r in rows] == vec(solve_steady(LOOP, [POWER => 2.0e4, FLOW => 0.3])[
         LOOP.cell.fuel.T])
 end
 
-@testset "field of a solution gives the solid's value in each cell" begin
+@testset "field gives the same of one solution, with no study" begin
     rows = table(field(ALONE, LOOP.cell.fuel))
     @test [r.value for r in rows] == vec(ALONE[LOOP.cell.fuel.T])
 end

@@ -75,7 +75,7 @@ else
                                           legend=(; position=:bottom)),
             # 85 mm wide, in 8 pt text.
             "small" => Makie.plot(profile(whole, :wall; at=:flow => 0.3);
-                                  figure=(; size=(241, 250), fontsize=8),
+                                  scale=8 / 13, figure=(; size=(241, 250)),
                                   legend=(; position=:bottom)),
         ]
     end

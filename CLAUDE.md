@@ -174,11 +174,13 @@ src/
                             # measurements stub
     sampling.jl             # monte_carlo
   studies/
-    sweep.jl                # sweep, its limits, labels and holes; a transient as a study of
-                            # its time; a study taken over a parameter
-    answers.jl              # profile, collapse, field and the tables they return
+    labels.jl               # Label, and how keys and numbers are named and printed
+    limits.jl               # Limit, at_least, at_most, issafe
+    sweep.jl                # Sweep, sweep, holes and merge; a transient as a study of its time
+    answers.jl              # how a case is read; a study taken over a parameter; profile,
+                            # collapse, field and their tables
     required.jl             # required, binding, crossings
-    drawing.jl              # the names the Makie extension gives methods to, documented
+    drawing.jl              # Look, and the names the Makie extension gives methods to
 ext/
   STREAMDistributionsExt.jl # a Distribution as a UQ input, loaded with Distributions.jl
   STREAMMeasurementsExt.jl  # UQ.measurements, loaded with Measurements.jl

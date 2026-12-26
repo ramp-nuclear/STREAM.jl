@@ -122,7 +122,7 @@ else
                         Any[:T], Pair[], NamedTuple[], [square(0, 0), square(1, 0)],
                         (Label("Across"), Label("Along")))
 
-    # Every answer can be drawn, and shaded.
+    # One answer of every kind.
     const EVERY = (
         ("profile", profile(GIVEN, :wall; at=[:flow => 0.3])),
         ("profile of one case", profile(ONE, :wall)),
@@ -138,21 +138,25 @@ else
         ("map of runs that stopped early", collapse(RUNS, :wall; versus=(:time, :power))),
     )
 
-    @testset "a $name is drawn" for (name, answer) in EVERY
-        @test !allequal(Makie.colorbuffer(Makie.plot(answer; shade=true)))
+    # These two check only that the figure is made and rendered without an error. What it
+    # shows is checked layer by layer below.
+    @testset "the figure of a $name, with its shading, renders" for (name, answer) in EVERY
+        @test Makie.colorbuffer(Makie.plot(answer; shade=true)) isa AbstractMatrix
     end
 
-    # Every cell of the merged map has a case with no result at a corner, so none is shaded.
-    @testset "a $name is drawn with its shading" for (name, answer) in
+    @testset "the figure of a sweep declared with no limits and no labels renders" begin
+        bare = given_sweep(() -> plate(3.0e4, 0.2))
+        @test Makie.colorbuffer(Makie.plot(profile(bare, :wall))) isa AbstractMatrix
+    end
+
+    # Only the shade layer fills with a hatched pattern, so a pattern in the axis is the
+    # shading. Every cell of the merged map has a case with no result at a corner, so it has
+    # nothing to shade.
+    @testset "shade=true adds a hatched fill to the figure of a $name" for (name, answer) in
         filter(e -> first(e) != "map of two sweeps merged", EVERY)
-        ax = first(filter(b -> b isa Makie.Axis, Makie.plot(answer; shade=true).content))
+        ax = axis_of(Makie.plot(answer; shade=true))
         fills = filter(p -> p isa Union{Makie.Poly,Makie.Band}, ax.scene.plots)
         @test any(p -> p.color[] isa Makie.AbstractPattern, fills)
-    end
-
-    @testset "a profile of one case with no limit or label is drawn" begin
-        bare = given_sweep(() -> plate(3.0e4, 0.2))
-        @test !allequal(Makie.colorbuffer(Makie.plot(profile(bare, :wall))))
     end
 
     @testset "an answer with nothing to draw is an error that says so" begin
@@ -172,23 +176,23 @@ else
         @test length(only(legend_blocks(draw(BY_POWER; color=:flow))).elements) == 2
     end
 
-    channels(drawn) = [s.channel => s.column for s in drawn.styles]
+    told_apart(drawn) = [d.attribute => d.column for d in drawn.distinctions]
     # The rise and the wall in one unit, so that they share an axis.
     same_unit = given_sweep(plate, POWERS, FLOWS; limits=LIMITS,
                             labels=[:rise => Label("Rise", "K"), :wall => Label("Wall", "K")])
     alike = collapse(same_unit, :rise, :wall; versus=:power)
 
-    @testset "what varies between the lines takes the next free channel" begin
-        @test channels(draw(alike)) == [:color => :quantity, :linestyle => :flow]
+    @testset "the quantity is told apart by color and the flow by line style without asking" begin
+        @test told_apart(draw(alike)) == [:color => :quantity, :linestyle => :flow]
     end
 
-    @testset "a channel that is named takes the parameter named" begin
-        @test channels(draw(alike; color=:flow)) ==
+    @testset "a parameter named on color leaves the line style to the quantity" begin
+        @test told_apart(draw(alike; color=:flow)) ==
               [:color => :flow, :linestyle => :quantity]
     end
 
     @testset "a parameter on col is not told apart on the lines" begin
-        @test :flow ∉ last.(channels(draw(alike; col=:flow)))
+        @test :flow ∉ last.(told_apart(draw(alike; col=:flow)))
     end
 
     @testset "quantities of different units on one axis are an error" begin
@@ -213,11 +217,7 @@ else
     end
 
     @testset "lines told apart by color are solid when color_linestyles is [:solid]" begin
-        saved = look()
-        look!(; color_linestyles=[:solid])
-        drawn = draw(many)
-        look!(; saved...)
-        @test all(l -> l.linestyle === :solid, drawn.lines)
+        @test all(l -> l.linestyle === :solid, draw(many; color_linestyles=[:solid]).lines)
     end
 
     @testset "a line style given to the lines layer wins over the one that goes with color" begin
@@ -296,9 +296,41 @@ else
         @test count_of(Makie.HLines, axis_of(Makie.plot(BY_POWER; limit=false))) == 0
     end
 
+    shadings(; kwargs...) = count_of(Makie.Poly, axis_of(Makie.plot(BY_POWER; kwargs...)))
+
     @testset "the unsafe side is shaded only when asked" begin
-        @test count_of(Makie.Poly, axis_of(Makie.plot(BY_POWER))) == 0
-        @test count_of(Makie.Poly, axis_of(Makie.plot(BY_POWER; shade=true))) == 1
+        @test shadings() == 0
+        @test shadings(; shade=true) == 1
+    end
+
+    @testset "changes given to a layer that is not drawn without asking draw it" begin
+        @test shadings(; shade=(; alpha=0.2)) == 1
+    end
+
+    @testset "visible=false among the changes of a layer leaves it out" begin
+        @test shadings(; shade=(; alpha=0.2, visible=false)) == 0
+    end
+
+    @testset "a figure is drawn with the look it is given" begin
+        @test shadings(; look=Look(; shade=true)) == 1
+    end
+
+    @testset "a keyword of plot changes the look it is given" begin
+        @test shadings(; look=Look(; shade=true), shade=false) == 0
+    end
+
+    @testset "a color given to limit! is drawn as the same color given to plot is" begin
+        ax = new_axis()
+        added = added!(limit!, ax, Makie.plot!(ax, alike); color=:red)
+        given = plots_of(Makie.HLines, axis_of(Makie.plot(alike; limit=(; color=:red))))
+        @test length(added) == length(given) == 2
+        @test allequal(p.color[] for p in [added; given])
+    end
+
+    @testset "a layer added to an axis is drawn with the look of what it is added to" begin
+        ax = new_axis()
+        limit = only(added!(limit!, ax, Makie.plot!(ax, BY_POWER; limit=(; linewidth=5))))
+        @test limit.linewidth[] == 5
     end
 
     @testset "lines=false leaves the lines out" begin
@@ -345,7 +377,8 @@ else
         @test last(width_height(with.scene)) > last(width_height(without.scene))
     end
 
-    @testset "a figure given a size keeps it" begin
+    # Without a size, a figure is resized to fit its axes and its legend.
+    @testset "a figure given a size is not resized to fit what it holds" begin
         fig = laid_out(Makie.plot(BY_POWER; figure=(; size=(600, 360))))
         @test width_height(fig.scene) == (600, 360)
     end
@@ -362,12 +395,12 @@ else
         return first(width_height(axis_of(fig).scene))
     end
 
+    # A legend that tells the layout its width makes the column it is in as narrow as
+    # itself, and the axes with it. Under the axes of a figure given a size it does not tell
+    # its width, unless `tellwidth=true` asks for it.
     @testset "a short legend under the axes of a figure given a size does not narrow them" begin
         @test axes_width_over_legend() == axes_width_over_legend(; tellwidth=false)
-    end
-
-    @testset "a legend told to give its width to a figure given a size does" begin
-        @test axes_width_over_legend(; tellwidth=true) < axes_width_over_legend()
+        @test axes_width_over_legend() > axes_width_over_legend(; tellwidth=true)
     end
 
     @testset "every panel has the look's shape" begin
@@ -428,32 +461,34 @@ else
         @test xticks(Makie.plot(cells_of(12); axis=(; xticks=[1.5, 6.5]))) == [1.5, 6.5]
     end
 
-    @testset "the legend's entries grow with the figure's text" begin
-        twice = legend_of(Makie.plot(BY_POWER; figure=(; fontsize=2 * FIGURES.BASE_FONTSIZE)))
+    @testset "the legend's entries of a figure at twice the scale are twice as large" begin
+        twice = legend_of(Makie.plot(BY_POWER; scale=2))
         @test collect(twice.patchsize[]) ≈ collect(2 .* look().legend.patchsize)
     end
 
-    # A figure with text half the size the look is for.
-    half(; kwargs...) = axis_of(Makie.plot(BY_POWER; kwargs...,
-                                           figure=(; fontsize=FIGURES.BASE_FONTSIZE / 2)))
+    half(; kwargs...) = axis_of(Makie.plot(BY_POWER; scale=0.5, kwargs...))
 
-    @testset "the lines of a figure with half the text are half as wide" begin
+    @testset "the text of a figure at half the scale is half as large" begin
+        @test half().xlabelsize[] ≈ FIGURES.BASE_FONTSIZE / 2
+    end
+
+    @testset "the lines of a figure at half the scale are half as wide" begin
         widths = [p.linewidth[] for p in plots_of(Makie.Lines, half(; crossing=false))]
         @test all(≈(look().lines.linewidth / 2), widths)
     end
 
-    @testset "the marks of a figure with half the text are half as large" begin
+    @testset "the marks of a figure at half the scale are half as large" begin
         dots = filter(p -> p isa Makie.Scatter && length(p[1][]) == 1, half().scene.plots)
         @test !isempty(dots) &&
               all(p -> all(≈(look().crossing.markersize / 2), p.markersize[]), dots)
     end
 
-    @testset "a line width given to plot is drawn as given, whatever the size of the text" begin
+    @testset "a line width given to plot is for a scale of 1, as the look's is" begin
         given = half(; crossing=false, lines=(; linewidth=7))
-        @test all(p -> p.linewidth[] == 7, plots_of(Makie.Lines, given))
+        @test all(p -> p.linewidth[] ≈ 3.5, plots_of(Makie.Lines, given))
     end
 
-    @testset "the $what of the axes of a figure with half the text are half as $how" for
+    @testset "the $what of the axes of a figure at half the scale are half as $how" for
         (what, attribute, how) in (("spines", :spinewidth, "wide"),
                                    ("ticks", :xticksize, "long"),
                                    ("ticks", :xtickwidth, "wide"),
@@ -461,10 +496,24 @@ else
         @test getproperty(half(), attribute)[] ≈ look().axis[attribute] / 2
     end
 
-    @testset "the color bar of a map with half the text is half as wide" begin
-        fig = Makie.plot(MAP; figure=(; fontsize=FIGURES.BASE_FONTSIZE / 2))
+    @testset "the color bar of a map at half the scale is half as wide" begin
+        fig = Makie.plot(MAP; scale=0.5)
         bar = only(filter(b -> b isa Makie.Colorbar, fig.content))
         @test bar.size[] ≈ look().colorbar.size / 2
+    end
+
+    @testset "a font size given to a layer is for a scale of 1 too" begin
+        ax = new_axis()
+        drawn = Makie.plot!(ax, BY_POWER; scale=0.5)
+        label = only(filter(p -> p isa Makie.Text,
+                            added!(limit!, ax, drawn; inline=true, fontsize=10)))
+        @test label.fontsize[] == 5
+    end
+
+    @testset "a font size given to the figure sizes the text and not the lines" begin
+        ax = axis_of(Makie.plot(BY_POWER; figure=(; fontsize=20), crossing=false))
+        @test ax.xlabelsize[] == 20
+        @test all(p -> p.linewidth[] ≈ look().lines.linewidth, plots_of(Makie.Lines, ax))
     end
 
     # One case at the highest power and flow, alone in its figure, so that its points are
@@ -493,13 +542,16 @@ else
         @test all(e -> e.markersize[] == 3, entries)
     end
 
-    narrow_bottom(answer) = laid_out(Makie.plot(answer; figure=(; size=(241, 250), fontsize=8),
+    narrow_bottom(answer) = laid_out(Makie.plot(answer; scale=8 / 13,
+                                                figure=(; size=(241, 250)),
                                                 legend=(; position=:bottom)))
 
     @testset "a legend at the bottom puts the entries of a block side by side where they fit" begin
         @test legend_of(Makie.plot(BY_POWER; legend=(; position=:bottom))).nbanks[] == 2
     end
 
+    # The six flows of `many` are one block, laid out in `nbanks` columns: 6 is all of them
+    # in one row, which is wider than this figure, and 1 is one under the other.
     @testset "a legend at the bottom of a narrow figure wraps the entries of a block" begin
         @test 1 < legend_of(narrow_bottom(many)).nbanks[] < 6
     end
@@ -514,14 +566,15 @@ else
         ("a layer keyword the layer does not take",
          "shade has no alhpa; it takes color, alpha",
          () -> Makie.plot(BY_POWER; shade=(; alhpa=1))),
-        ("a keyword no layer takes", "takes no shde", () -> Makie.plot(BY_POWER; shde=true)),
+        ("a keyword no layer takes", "the look has no shde",
+         () -> Makie.plot(BY_POWER; shde=true)),
         ("a keyword of lines given to a map", "takes no color",
          () -> Makie.plot(MAP; color=:flow)),
         ("leaving out the body of a map", "not false", () -> Makie.plot(MAP; contour=false)),
         ("a layer given a value it cannot take", "not :red",
          () -> Makie.plot(BY_POWER; limit=:red)),
         ("an entry the look does not have", "the look has no shde",
-         () -> look!(; shde=(; alpha=1))),
+         () -> Look(; shde=(; alpha=1))),
     )
         @test_throws message call()
     end
@@ -533,43 +586,42 @@ else
     end
 
     @testset "the look's axis entry turns off the grid of a figure of lines" begin
-        saved = look()
-        look!(; axis=(; xgridvisible=false, ygridvisible=false))
-        ax = axis_of(Makie.plot(BY_POWER))
-        FIGURES.LOOK[] = saved  # look! merges, so it would keep the grid entries
+        gridless = Look(; axis=(; xgridvisible=false, ygridvisible=false))
+        ax = axis_of(Makie.plot(BY_POWER; look=gridless))
         @test !ax.xgridvisible[] && !ax.ygridvisible[]
     end
 
     @testset "an axis attribute given to plot wins over the look's axis entry" begin
-        saved = look()
-        look!(; axis=(; xgridvisible=false))
-        ax = axis_of(Makie.plot(BY_POWER; axis=(; xgridvisible=true)))
-        FIGURES.LOOK[] = saved  # look! merges, so it would keep the grid entry
+        gridless = Look(; axis=(; xgridvisible=false))
+        ax = axis_of(Makie.plot(BY_POWER; look=gridless, axis=(; xgridvisible=true)))
         @test ax.xgridvisible[]
     end
 
-    @testset "look! merges a NamedTuple into the entry it names, and no other" begin
-        saved = look()
-        look!(; shade=(; alpha=0.5))
-        changed = look()
-        look!(; saved...)
-        @test changed.shade == merge(saved.shade, (; alpha=0.5))
-        @test changed.limit == saved.limit
+    @testset "a change to one keyword of an entry keeps its other keywords" begin
+        changed = Look(; limit=(; linewidth=5))
+        @test changed.limit == merge(look().limit, (; linewidth=5))
     end
 
-    @testset "look! replaces an entry that is not a NamedTuple" begin
-        saved = look()
-        look!(; ink="black")
-        changed = look()
-        look!(; saved...)
+    @testset "a change to one entry of a look keeps its other entries" begin
+        changed = Look(; limit=(; linewidth=5), ink="black")
         @test changed.ink == "black"
+        @test changed.shade == look().shade
     end
 
-    @testset "look! of a saved look puts it back" begin
+    @testset "a look made from another changes that one, not the session's" begin
+        slide = Look(; scale=1.5)
+        @test Look(slide; ink="black").scale == 1.5
+    end
+
+    @testset "look! changes the look later figures start from, and a saved look puts it back" begin
         saved = look()
-        look!(; shade=(; alpha=0.5), ink="black")
-        look!(; saved...)
-        @test look() == saved
+        look!(; shade=true)
+        try
+            @test shadings() == 1
+        finally
+            look!(saved)  # the tests that follow start from the session's look
+        end
+        @test look() === saved
     end
 
     # Limits, and the side of them that is shaded.
@@ -656,6 +708,7 @@ else
         hot = profile(GIVEN, :wall; at=[:flow => 0.3, :power => 4.0e4])
         @test marks(Makie.plot(hot)) == 0
         @test marks(Makie.plot(hot; crossing=true)) == 1
+        @test marks(Makie.plot(hot; crossing=(; linewidth=3))) == 1
     end
 
     """
@@ -705,10 +758,12 @@ else
         @test !any(isnan, fast.y)
     end
 
-    @testset "the bridge joins the solved points on either side of a case with no result" begin
+    # At 0.2 kg/s the case at 30 kW has no result. The lines themselves have four points, so
+    # the one line of two points is the bridge.
+    @testset "the bridge joins the solved cases before and after a case with no result" begin
         ax = axis_of(Makie.plot(collapse(HOLED, :rise; versus=:power); crossing=false))
-        bridges = filter(p -> length(p[1][]) == 2, plots_of(Makie.Lines, ax))
-        @test first.(only(bridges)[1][]) ≈ [20, 40]
+        bridge = only(filter(p -> length(p[1][]) == 2, plots_of(Makie.Lines, ax)))
+        @test first.(bridge[1][]) ≈ [20, 40]
     end
 
     @testset "bridge=false draws no bridge" begin
@@ -945,12 +1000,12 @@ else
         @test shaded([0.0 0.0; 1.0 1.0; Inf Inf]) > 0.8
     end
 
-    @testset "the part of a map with no result has a ground of its own" begin
+    @testset "holes! fills the cell of a map with a case with no result at a corner" begin
         z = [max(abs(i - 3), abs(j - 3)) for i in 1.0:6, j in 1.0:5]
         z[6, 5] = NaN
         ax = new_axis()
-        ground = added!(holes!, ax, Makie.plot!(ax, map_of(z)); marker=:xcross)
-        @test length(only(filter(p -> p isa Makie.Poly, ground))[1][]) == 1
+        added = added!(holes!, ax, Makie.plot!(ax, map_of(z)); marker=:xcross)
+        @test length(only(filter(p -> p isa Makie.Poly, added))[1][]) == 1
     end
 
     @testset "the highest values of a map are inside its levels" for (z, filled) in (
@@ -1045,7 +1100,11 @@ else
         @test occursin("20", only(only(texts).text[]))
     end
 
-    @testset "an entry of the look that is a NamedTuple takes only a NamedTuple" begin
-        @test_throws "takes a NamedTuple of changes" look!(; band=0.5)
+    @testset "a layer takes only true, false or a NamedTuple of changes" begin
+        @test_throws "true, false or a NamedTuple of changes" Look(; band=0.5)
+    end
+
+    @testset "an entry that is not a layer does not take true or false" begin
+        @test_throws "size takes a NamedTuple of changes" Look(; size=false)
     end
 end

@@ -10,7 +10,7 @@ using STREAM
 using STREAM.Components: Pump, HeatExchanger, HeatDiffusion, Slab, ChannelAndContacts
 using STREAM.Assemblies: inseries, symmetric_plate
 using STREAM.Thresholds
-using STREAM.Studies: sweep, collapse, required, at_least, at_most, Label, look, look!,
+using STREAM.Studies: sweep, collapse, required, at_least, at_most, Label, Look, look, look!,
     study_theme, limit!, crossings!, legend!, legend_blocks
 using STREAM.Utilities: cosine_shape
 using ModelingToolkit: @named, mtkcompile
@@ -60,9 +60,9 @@ The axes have the size the look gives them, 480 by 300, and the figure grows to 
 the legend. A `size` in `figure` fixes the figure instead, and the axes keep their shape, as
 large as the legend leaves room for.
 
-The `fontsize` in `figure` sets the size of all the text. The look's widths, marker sizes
-and gaps are for text of size 13 and scale with `fontsize`. A width or a size given to a
-layer, such as `lines=(; linewidth=1)`, is drawn as given.
+`scale` multiplies the size of the text and of every width, marker size and gap together.
+They are given for a `scale` of 1, with text of size 13, and so is a width given to a layer,
+such as `lines=(; linewidth=1)`. The `fontsize` in `figure` sizes the text alone.
 
 The legend at the right takes width from the axes, so a narrow figure puts it under them,
 with `legend=(; position=:bottom)`, where the entries of each block fill as many columns as
@@ -70,7 +70,7 @@ the figure's width holds. There it takes height from the axes of a figure given 
 width. This one is 85 mm wide, for a journal column, in 8 pt text:
 
 ```@example figures
-plot(osv; figure=(; size=(241, 250), fontsize=8), legend=(; position=:bottom))
+plot(osv; scale=8 / 13, figure=(; size=(241, 250)), legend=(; position=:bottom))
 ```
 
 A name or a unit that is wrong on every figure is better fixed in the `labels` of the sweep.
@@ -137,26 +137,28 @@ every ratio below 1.3:
 plot(map_osv; contour=(; levels=[1.3, 2, 3, 5, 8, 12], colormap=:plasma))
 ```
 
-A keyword a layer does not have is an error that lists the ones it does. The entry of `plot`
-under [Figures](@ref study-figures) has a table of the layers, and those of
-[`limit!`](@ref STREAM.Studies.limit!), [`shade!`](@ref STREAM.Studies.shade!) and the other
-layer functions say what each takes.
+A keyword a layer does not have is an error that lists the ones it does. The entry of
+[`Look`](@ref STREAM.Studies.Look) under [Figures](@ref study-figures) has a table of the
+layers, and those of [`limit!`](@ref STREAM.Studies.limit!),
+[`shade!`](@ref STREAM.Studies.shade!) and the other layer functions say what each takes.
 
-## Change every figure
+## Keep a look, and use it again
 
-[`look!`](@ref STREAM.Studies.look!) changes what later figures start from. Keep the old look to
-put it back. Here `ramp` changes the colors the flows take, `color_linestyles` leaves their
-lines solid, `limit` draws the limit dotted and black, and `axis` closes the box around the
-axis:
+Every keyword above but `color`, `linestyle`, `marker` and `col` changes an entry of the
+figure's look. A [`Look`](@ref STREAM.Studies.Look) holds such changes as a value, and `plot`
+takes it as `look`, with more changes after it. Here `ramp` changes the colors the flows take,
+`color_linestyles` leaves their lines solid, `limit` draws the limit dotted and black, and
+`axis` closes the box around the axis:
 
 ```@example figures
-saved = look()
-look!(; ramp=:plasma, color_linestyles=[:solid], limit=(; color=:black, linestyle=:dot),
-      axis=(; topspinevisible=true, rightspinevisible=true))
-fig = plot(osv)
-look!(; saved...)
-fig
+boxed = Look(; ramp=:plasma, color_linestyles=[:solid], limit=(; color=:black, linestyle=:dot),
+             axis=(; topspinevisible=true, rightspinevisible=true))
+plot(osv; look=boxed, shade=true)
 ```
+
+[`look!`](@ref STREAM.Studies.look!) makes a look the one every later figure starts from:
+`look!(boxed)`, or `look!(; scale=1.5)` for the changes alone. Keep the old one, `saved = look()`,
+to put it back with `look!(saved)`.
 
 ## Draw into your own axes
 

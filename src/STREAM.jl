@@ -511,12 +511,12 @@ exports a `Label` too, so name this one: `using STREAM.Studies: Label`.
 
 This takes the place of Python STREAM's `stream.viz`.
 
-The code reads in this order. `sweep.jl` solves the grid and holds the limits and labels,
-`answers.jl` the answers and the questions that return them, and `required.jl` the question
-turned around. `drawing.jl` declares the drawing functions with their docstrings and no
-methods: the extension `STREAMMakieExt` gives them their methods when a Makie backend is
-loaded, as `STREAMMeasurementsExt` does for [`UQ.measurements`](@ref STREAM.UQ.measurements).
-Without a Makie backend they have no methods.
+The code reads in this order. `labels.jl` and `limits.jl` hold what a sweep is declared with,
+`sweep.jl` solves the grid and merges sweeps, `answers.jl` holds the answers and the questions
+that return them, and `required.jl` the question turned around. `drawing.jl` holds
+[`Look`](@ref) and declares the drawing functions with their docstrings and no methods: the
+extension `STREAMMakieExt` gives them their methods when a Makie backend is loaded, as
+`STREAMMeasurementsExt` does for [`UQ.measurements`](@ref STREAM.UQ.measurements).
 """
 module Studies
 using ModelingToolkit: Symbolics, SymbolicUtils, initial_conditions, parameters, unknowns
@@ -530,6 +530,8 @@ using ..Components: Instant   # a model at one time, private to Components
 using ..STREAM: solve_steady, solve_transient
 using ..UQ: UQ, SteadyUQ, TransientUQ, local_sensitivities, table, uq
 using ..UQ: _check_parameters
+include("studies/labels.jl")
+include("studies/limits.jl")
 include("studies/sweep.jl")
 include("studies/answers.jl")
 include("studies/required.jl")
@@ -537,7 +539,7 @@ include("studies/drawing.jl")
 export sweep, holes, at_least, at_most, issafe, Label, Limit, Sweep
 export profile, collapse, field, required, binding, crossings, table
 export AbstractAnswer, Profile, Collapsed, Field, Required, cell_outlines, cell_axes
-export look, look!, study_theme, limit!, shade!, crossings!, unmet!, across_hole!, holes!
+export Look, look, look!, study_theme, limit!, shade!, crossings!, unmet!, across_hole!, holes!
 export legend!, legend_blocks
 end
 

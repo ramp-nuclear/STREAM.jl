@@ -1,5 +1,5 @@
 """
-    plot(answer; color, linestyle, marker, col, figure=(;), axis=(;), layers...) -> Figure
+    plot(answer; color, linestyle, marker, col, look=look(), changes...) -> Figure
 
 Draw the answer to a question asked of a [`Sweep`](@ref STREAM.Studies.Sweep): lines for a
 [`Profile`](@ref STREAM.Studies.Profile), a [`Required`](@ref STREAM.Studies.Required) and a
@@ -11,85 +11,62 @@ against two, and the solid's own cells for a [`Field`](@ref STREAM.Studies.Field
   `:quantity`. What varies and is not named takes the next free one. While no parameter takes
   the line style, the lines told apart by color take the look's `color_linestyles` in turn
 - `col`: the parameter, or `:quantity`, that gives each of its values a panel
-- `figure`, `axis`: attributes for Makie's `Figure` and `Axis`, which replace what the answer
-  would write: `axis=(; title="Margin", yscale=log10)`. The figure is as large as its axes, of
-  the look's `size`, and its keys need; `figure=(; size)` fixes it, and the axes then keep
-  their shape inside it. Its `fontsize` sizes the text, and the look's widths, marker sizes and
-  gaps with it
-- `layers`: one keyword for each thing drawn. It takes `false` to leave the layer out, `true`
-  to draw it as [`look`](@ref STREAM.Studies.look) says, or a `NamedTuple` of changes to that.
-  A width or a size given here is drawn as given, whatever the size of the text
-
-| layer | without asking | what it draws |
-|:--|:--|:--|
-| `lines` | yes | the lines |
-| `bridge` | yes | a dotted straight line across cases with no result, between solved ones; `(; plain=true)` draws the line through as if they were not swept |
-| `band` | yes | the uncertainty band; `(; split=true)` shows its systematic part |
-| `contour`, `cells` | yes | the body of a map and of a field. They take changes only |
-| `limit` | yes | the declared limits, [`limit!`](@ref STREAM.Studies.limit!) |
-| `shade` | no | the unsafe side, [`shade!`](@ref STREAM.Studies.shade!) |
-| `crossing` | on a `Collapsed` | where each curve meets its limit, [`crossings!`](@ref STREAM.Studies.crossings!); `(; label=true)` writes the value there |
-| `unmet` | yes | limits not met in the solved range, [`unmet!`](@ref STREAM.Studies.unmet!) |
-| `across_hole` | no | which values were read across a case with no result, [`across_hole!`](@ref STREAM.Studies.across_hole!) |
-| `holes` | yes | the part of a map with no result, [`holes!`](@ref STREAM.Studies.holes!) |
-| `colorbar`, `legend` | yes | the keys. The legend's `position` is `:right`, `:bottom`, or `:lt`, `:lb`, `:rt` or `:rb` inside the axis; without one it is at the right of lines and under a map or a field |
-
-`lines`, `contour`, `cells`, `colorbar` and `legend` pass their keywords on to Makie.
+- `look`: the [`Look`](@ref STREAM.Studies.Look) the figure is drawn with
+- `changes`: any entry of the look, changed for this figure: `shade=true`,
+  `legend=(; position=:bottom)`, `axis=(; title="Margin", yscale=log10)`.
+  [`Look`](@ref STREAM.Studies.Look) lists them, and the layers of a figure among them
 
 # Throws
 - `ArgumentError`: for an answer with no rows, quantities of different units on one axis, more
-  parameters than there are ways to tell lines apart, or a keyword a layer does not take
+  parameters than there are ways to tell lines apart, or a change the look does not take
 """
 function Makie.plot(
     a::AbstractAnswer;
     col=nothing,
-    figure=(;),
-    axis=(;),
-    limit=true,
-    shade=false,
-    crossing=a isa Collapsed,
-    unmet=true,
-    across_hole=false,
-    holes=true,
-    colorbar=true,
-    legend=true,
-    body...,
+    color=nothing,
+    linestyle=nothing,
+    marker=nothing,
+    look=look(),
+    changes...,
 )
     _check_rows(a)
-    given = merge(look().figure, figure)
-    return with_theme(study_theme(; fontsize=get(given, :fontsize, BASE_FONTSIZE))) do
+    changed = Look(look; changes...)
+    sized = haskey(changed.figure, :size)
+    return with_theme(study_theme(changed)) do
         panels = _panels(a, col)
-        fig = Figure(; given...)
-        shape = _shape(_size(a, col), given)
+        fig = Figure(; changed.figure...)
+        shape = _shape(_size(a, col, changed), sized)
         axes = map(enumerate(panels)) do (k, panel)
-            Axis(fig[1, k]; shape..., _axis(a, panel.title, k)..., axis...)
+            Axis(fig[1, k]; shape..., _axis(a, panel.title, k)..., _settings(changed, :axis)...)
         end
         length(axes) > 1 && linkaxes!(axes...)
         drawn = map(axes, panels) do ax, panel
-            d = plot!(ax, a; panel.rows, col, body...)
+            d = plot!(ax, a; panel.rows, col, look=changed, color, linestyle, marker)
             isempty(panel.rows) && text!(ax, 0.5, 0.5; text="no result", space=:relative,
-                                         align=(:center, :center), color=look().ink)
-            _add!(limit!, ax, d, limit)
-            _add!(shade!, ax, d, shade)
-            _add!(crossings!, ax, d, crossing)
-            _add!(unmet!, ax, d, unmet)
-            _add!(across_hole!, ax, d, across_hole)
-            _add!(holes!, ax, d, holes)
+                                         align=(:center, :center), color=changed.ink)
+            for (name, layer!) in pairs(ADDED)
+                _shown(a, getproperty(changed, name).visible) && layer!(ax, d)
+            end
             return d
         end
-        scale = _scale(fig.scene)
-        _keys!(fig, drawn, _layer(:colorbar, colorbar, scale),
-               _layer(:legend, legend, scale); sized=haskey(given, :size))
+        _keys!(fig, drawn; sized)
         isnothing(col) || isempty(_subtitle(a)) || Makie.Label(
-            fig[0, 1:length(axes)], _subtitle(a); color=look().ink)
-        haskey(given, :size) || resize_to_layout!(fig)
+            fig[0, 1:length(axes)], _subtitle(a); color=changed.ink)
+        sized || resize_to_layout!(fig)
         return fig
     end
 end
 
 """
-    plot!(ax, answer; rows=table(answer), color, linestyle, marker, col, lines, bridge, band,
-          contour, cells) -> drawn
+The layers `plot` adds to what `plot!` draws, in the order it draws them, and the function
+that draws each.
+"""
+const ADDED = (; limit=limit!, shade=shade!, crossing=crossings!, unmet=unmet!,
+               across_hole=across_hole!, holes=holes!)
+
+"""
+    plot!(ax, answer; rows=table(answer), color, linestyle, marker, col, look=look(),
+          changes...) -> drawn
 
 Draw an answer into an axis, without its limits or a legend, and return what was drawn for
 [`limit!`](@ref STREAM.Studies.limit!), [`shade!`](@ref STREAM.Studies.shade!),
@@ -97,26 +74,35 @@ Draw an answer into an axis, without its limits or a legend, and return what was
 [`across_hole!`](@ref STREAM.Studies.across_hole!), [`holes!`](@ref STREAM.Studies.holes!) and
 [`legend_blocks`](@ref STREAM.Studies.legend_blocks) to add to.
 
-The keywords are those of `plot`. `rows` draws only some of the answer's rows, and `col` names
-what differs between them and the rest, so that the lines are not told apart by it.
+`plot!` draws the `lines`, `bridge` and `band` layers of a figure of lines, the `contour` of a
+map and the `cells` of a field. The look's other layers are drawn by their own functions, which
+draw whenever they are called, with the look given here and the keywords of the layer as
+changes to it. The `figure`, `axis`, `legend` and `colorbar` entries are for `plot` alone.
+
+`color`, `linestyle`, `marker`, `col`, `look` and `changes` are as in `plot`. `rows` draws only
+some of the answer's rows, and `col` names what differs between them and the rest, so that the
+lines are not told apart by it. Draw under [`study_theme`](@ref STREAM.Studies.study_theme) of
+the same look for text of the look's size.
 """
-function Makie.plot!(ax::Axis, a::AbstractAnswer; rows=a.rows, col=nothing, body...)
+function Makie.plot!(
+    ax::Axis,
+    a::AbstractAnswer;
+    rows=a.rows,
+    col=nothing,
+    look=look(),
+    color=nothing,
+    linestyle=nothing,
+    marker=nothing,
+    changes...,
+)
     _check_rows(a)
-    known = _keywords(a)
-    issubset(keys(body), known) || throw(ArgumentError(
-        "this figure takes no $(join(setdiff(keys(body), known), ", ")); its own keywords are " *
-        join(known, ", ")))
-    _ismap(a) && return _draw_map!(ax, a, rows; body...)
-    return _draw!(ax, a, rows, col; body...)
+    changed = Look(look; changes...)
+    _islines(a) && return _draw!(ax, a, rows, col, changed; color, linestyle, marker)
+    told = filter(!isnothing, (; color, linestyle, marker))
+    isempty(told) || throw(ArgumentError(
+        "this figure takes no $(join(keys(told), ", ")), which tell lines apart"))
+    return _ismap(a) ? _draw_map!(ax, a, rows, changed) : _draw!(ax, a, rows, changed)
 end
-
-"""
-    _keywords(answer) -> Tuple
-
-The keywords of `plot!` for what an answer is drawn as.
-"""
-_keywords(a) = _ismap(a) ? (:contour,) : (:color, :linestyle, :marker, :lines, :bridge, :band)
-_keywords(::Field) = (:cells,)
 
 """
     _check_rows(answer)
@@ -131,8 +117,9 @@ _check_rows(a) =
 
 What `plot!` drew into one axis, which the other layers read so that they agree with it:
 [`DrawnLines`](@ref), [`DrawnMap`](@ref) or [`DrawnField`](@ref). Each keeps the `answer`, the
-`rows` drawn, and in `notes` the legend entries of the layers added so far, as
-`element => text` pairs.
+`rows` drawn, the [`Look`](@ref STREAM.Studies.Look) they were drawn with, and in `notes` the
+legend entries of the layers added so far, as `element => text` pairs. The docstring of the
+module, in `STREAMMakieExt.jl`, defines the words these files use.
 """
 abstract type Drawn end
 
@@ -143,17 +130,6 @@ Add a legend entry to the notes of `drawn`. The legend shows each text once, so 
 its entry for every mark it draws.
 """
 _note!(d::Drawn, element, text) = push!(d.notes, element => text)
-
-"""
-    _add!(layer!, ax, drawn, given)
-
-Call a layer function as a keyword of `plot` asks: not at all for `false`, or with the changes
-`given`.
-"""
-_add!(layer!, ax, drawn, given::Bool) = given && layer!(ax, drawn)
-_add!(layer!, ax, drawn, given::NamedTuple) = layer!(ax, drawn; given...)
-_add!(_, _, _, given) = throw(ArgumentError(
-    "a layer takes false, true or a NamedTuple of changes, not $(repr(given))"))
 
 """
     _drawn_limit(answer, column) -> Limit or nothing
@@ -199,11 +175,11 @@ _panels(a, ::Nothing) = [(; title=_subtitle(a), a.rows)]
 function _panels(a, col)
     column = _told_by(a, col)
     cases = col === :quantity ? a.rows : [a.rows; _missed(a)]
-    levels = unique(getproperty.(cases, column))
-    col === :quantity || sort!(levels)
-    return [(; title=col === :quantity ? _result_label(a, level).text :
-                     _describe(a.study, [col => level]),
-             rows=filter(r -> r[column] == level, a.rows)) for level in levels]
+    values = unique(getproperty.(cases, column))
+    col === :quantity || sort!(values)
+    return [(; title=col === :quantity ? _result_label(a, value).text :
+                     _describe(a.study, [col => value]),
+             rows=filter(r -> r[column] == value, a.rows)) for value in values]
 end
 
 """
@@ -227,39 +203,36 @@ function _told_by(a, key)
 end
 
 """
-    _size(answer, col) -> (width, height)
+    _size(answer, col, look) -> (width, height)
 
 The size of each axis of a figure, from the look: that of a figure of lines or a map, of a
 field, or with `col`, of one panel.
 """
-_size(_, ::Nothing) = look().size.lines
-_size(::Field, ::Nothing) = look().size.field
-_size(_, _) = look().size.panel
+_size(_, ::Nothing, look) = look.size.lines
+_size(::Field, ::Nothing, look) = look.size.field
+_size(_, _, look) = look.size.panel
 
 """
-    _shape(size, figure) -> NamedTuple
+    _shape(size, sized) -> NamedTuple
 
-The attributes that give an axis its `size`, `(width, height)`. In a figure whose attributes
-`figure` give it a size of its own, the axis takes the shape of `size` alone, as large as its
-place allows.
+The attributes that give an axis its `size`, `(width, height)`. In a figure `sized` by its
+own attributes, the axis takes the shape of `size` alone, as large as its place allows.
 """
-_shape((width, height), figure) =
-    haskey(figure, :size) ? (; aspect=AxisAspect(width / height)) : (; width, height)
+_shape((width, height), sized) =
+    sized ? (; aspect=AxisAspect(width / height)) : (; width, height)
 
 """
     _axis(answer, title, k) -> NamedTuple
 
-The attributes of the axis of panel `k`. A figure of lines has a grid and a map or a field
-has none, and an axis that counts cells has [`_cell_ticks`](@ref), unless the look's `axis`
-entry says otherwise.
+The attributes the answer gives the axis of panel `k`, which the look's `axis` entry replaces.
+A figure of lines has a grid and a map or a field has none, and an axis that counts cells has
+[`_cell_ticks`](@ref).
 """
 function _axis(a, title, k)
     x, y = _axes(a)
-    own(key, default) = get(look().axis, key, default)
     return (; title, xlabel=_axis_text(x), ylabel=k == 1 ? _axis_text(y) : "",
-            yticklabelsvisible=k == 1, xgridvisible=own(:xgridvisible, _islines(a)),
-            ygridvisible=own(:ygridvisible, _islines(a)),
-            xticks=own(:xticks, _counts_cells(a) ? _cell_ticks : Makie.automatic))
+            yticklabelsvisible=k == 1, xgridvisible=_islines(a), ygridvisible=_islines(a),
+            xticks=_counts_cells(a) ? _cell_ticks : Makie.automatic)
 end
 
 """
@@ -387,22 +360,25 @@ _bound(a::Union{Collapsed,Required}) =
     "$(a.bound) bound" * (a.sigma == 1 ? "" : ", $(_number(a.sigma))σ")
 
 """
-    _keys!(fig, drawn, colorbar, legend; sized)
+    _keys!(fig, drawn; sized)
 
-Add the color bar and the legend of the panels `drawn` to a figure. A map or a field has its
-color bar at the right. The legend goes where its `position` says, or with none, at the right
-of lines and under a map or a field. A legend under the axes stacks its blocks, each in as
-many columns as fit the width of the figure, as [`_wrap!`](@ref) finds. `sized` says whether
-the figure was given a size. The axes then fill its width, whatever that of the legend.
+Add the color bar and the legend of the panels `drawn` to a figure, where their look shows
+them. A map or a field has its color bar at the right. The legend goes where its `position`
+says, or with none, at the right of lines and under a map or a field. A legend under the axes
+stacks its blocks, each in as many columns as fit the width of the figure, as [`_wrap!`](@ref)
+finds. `sized` says whether the figure was given a size. The axes then fill its width,
+whatever that of the legend.
 """
-function _keys!(fig, drawn, colorbar, legend; sized)
+function _keys!(fig, drawn; sized)
+    (; look, answer) = first(drawn)
     panels = length(drawn)
-    surface = !_islines(first(drawn).answer)
-    barred = surface && !isnothing(colorbar)
+    surface = !_islines(answer)
+    barred = surface && look.colorbar.visible
     barred && Colorbar(fig[1, panels + 1], first(drawn).body;
-                       label=_axis_text(first(drawn).value), labelcolor=look().ink,
-                       colorbar...)
-    isnothing(legend) && return
+                       label=_axis_text(first(drawn).value), labelcolor=look.ink,
+                       _settings(look, :colorbar)...)
+    look.legend.visible || return
+    legend = _settings(look, :legend)
     position = something(legend.position, surface ? :bottom : :right)
     haskey(INSIDE, position) || position in (:right, :bottom) || throw(ArgumentError(
         "a legend's position is :right, :bottom, or inside the axis :lt, :lb, :rt or :rb, " *
@@ -420,7 +396,7 @@ function _keys!(fig, drawn, colorbar, legend; sized)
     else
         halign, valign = INSIDE[position]
         legend!(fig[1, panels], blocks; tellwidth=false, tellheight=false, halign, valign,
-                margin=_scale(fig.scene) .* ntuple(_ -> LEGEND_MARGIN, 4), rest...)
+                margin=look.scale .* ntuple(_ -> LEGEND_MARGIN, 4), rest...)
     end
 end
 
