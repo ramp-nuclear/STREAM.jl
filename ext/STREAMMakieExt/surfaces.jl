@@ -1,7 +1,7 @@
 """
     DrawnMap
 
-What [`_draw_map!`](@ref) drew in one axis for a `Collapsed` over two parameters: the filled
+What [`_draw!`](@ref) drew in one axis for a `Collapsed` over two parameters: the filled
 contours, `body`, and the grid they are drawn on, `z` at the points `x` by `y`, in the units of
 the axes and of the `value` label. A case with no result is `NaN` in `z`.
 """
@@ -13,6 +13,7 @@ struct DrawnMap{A<:AbstractAnswer} <: Drawn
     z::Matrix{Float64}
     value::Label
     body::Any
+    look::Look
     notes::Vector{Pair{Any,String}}
 end
 
@@ -29,11 +30,12 @@ struct DrawnField{A<:AbstractAnswer} <: Drawn
     unsafe::Vector{Int}
     value::Label
     body::Any
+    look::Look
     notes::Vector{Pair{Any,String}}
 end
 
 """
-    _draw_map!(ax, answer, rows; contour) -> DrawnMap
+    _draw!(ax, answer, rows, look) -> DrawnMap
 
 The body of a map: the filled contours of the one quantity of a `Collapsed` over the grid of
 its two `versus` parameters. The levels span the values of every panel, so that panels share
@@ -44,7 +46,7 @@ limit.
 - `ArgumentError`: for more than one quantity, fewer than two values of either parameter, more
   than one case at a point of the grid, or no finite value
 """
-function _draw_map!(ax, a, rows; contour=true)
+function _draw!(ax, a, rows, look)
     s = a.study
     length(a.quantities) == 1 ||
         throw(ArgumentError("a map shows one quantity: draw each in a figure of its own"))
@@ -62,24 +64,24 @@ function _draw_map!(ax, a, rows; contour=true)
     # From every panel's rows, `a.rows`, so that the panels share their colors.
     finite = filter(isfinite, getproperty.(a.rows, :value)) .* value.scale
     isempty(finite) && throw(ArgumentError("there is nothing to draw: no value is finite"))
-    layer = _body_layer(:contour, contour, _scale(ax))
+    layer = _body_layer(look, :contour)
     levels = _contour_levels(layer.levels, finite)
     X, Y = across .* x.scale, up .* y.scale
     limit = _drawn_limit(a, _column(only(a.quantities)))
     low, high = extrema(isnothing(limit) ? finite : [finite; limit.value * value.scale])
     z = clamp.(z, low - (high - low) - 1, high + (high - low) + 1)
     outside = any(isinf, getproperty.(a.rows, :value)) ? :auto : nothing
-    body = contourf!(ax, X, Y, z; colormap=look().ramp, extendlow=outside, extendhigh=outside,
+    body = contourf!(ax, X, Y, z; colormap=look.ramp, extendlow=outside, extendhigh=outside,
                      layer..., levels)
-    return DrawnMap(a, rows, X, Y, z, value, body, Pair{Any,String}[])
+    return DrawnMap(a, rows, X, Y, z, value, body, look, Pair{Any,String}[])
 end
 
 """
-    _draw!(ax, answer::Field, rows, col; cells) -> DrawnField
+    _draw!(ax, answer::Field, rows, look) -> DrawnField
 
 The body of a field: each cell of the solid as a polygon, colored by its value.
 """
-function _draw!(ax, a::Field, rows, _; cells=true)
+function _draw!(ax, a::Field, rows, look)
     x, z = _axes(a)
     value = _value_label(a)
     shapes = [Makie.Polygon([Point2f(i * x.scale, k * z.scale) for (i, k) in corners])
@@ -87,8 +89,8 @@ function _draw!(ax, a::Field, rows, _; cells=true)
     limit = _limit(a.study, only(a.quantities))
     unsafe = isnothing(limit) ? Int[] : findall(r -> !issafe(limit, r.value), rows)
     body = poly!(ax, shapes; color=getproperty.(rows, :value) .* value.scale,
-                 colormap=look().ramp, _body_layer(:cells, cells, _scale(ax))...)
-    return DrawnField(a, rows, shapes, unsafe, value, body, Pair{Any,String}[])
+                 colormap=look.ramp, _body_layer(look, :cells)...)
+    return DrawnField(a, rows, shapes, unsafe, value, body, look, Pair{Any,String}[])
 end
 
 """
@@ -105,12 +107,15 @@ function _contour_levels(n::Integer, values)
 end
 
 """
-    _body_layer(name, given, scale) -> NamedTuple
+    _body_layer(look, name) -> NamedTuple
 
-As [`_layer`](@ref), for the body of a map or a field, which cannot be left out.
+As [`_settings`](@ref), for the body of a map or a field, which cannot be left out.
 """
-_body_layer(name, given, scale) = @something _layer(name, given, scale) throw(ArgumentError(
-    "$name is the body of the figure: it takes changes, not false"))
+function _body_layer(look, name)
+    getproperty(look, name).visible || throw(ArgumentError(
+        "$name is the body of the figure: it takes changes, not false"))
+    return _settings(look, name)
+end
 
 """
     _surface_limit(drawn) -> Limit or nothing
@@ -126,7 +131,8 @@ _surface_limit(d::Union{DrawnMap,DrawnField}) =
 Put the limit of a map or a field in the legend.
 """
 function _note_limit!(d, layer)
-    (; color, linestyle, linewidth, label) = layer
+    (; linestyle, linewidth, label) = layer
+    color = _caution(d.look, layer)
     label === false && return
     quantity = _label(d.answer.study, only(d.answer.quantities)).text
     limit = _surface_limit(d)
@@ -139,8 +145,9 @@ end
 
 # The contour at the limit, where the map passes it. The legend says when it does not.
 function Studies.limit!(ax, d::DrawnMap; given...)
-    layer = _layer(:limit, values(given), _scale(ax))
-    (; color, linestyle, linewidth) = layer
+    layer = _settings(d.look, :limit; given...)
+    (; linestyle, linewidth) = layer
+    color = _caution(d.look, layer)
     limit = _surface_limit(d)
     isnothing(limit) && return
     isempty(d.rows) && return
@@ -152,8 +159,9 @@ end
 
 # The outline of the cells past the limit.
 function Studies.limit!(ax, d::DrawnField; given...)
-    layer = _layer(:limit, values(given), _scale(ax))
-    (; color, linestyle, linewidth) = layer
+    layer = _settings(d.look, :limit; given...)
+    (; linestyle, linewidth) = layer
+    color = _caution(d.look, layer)
     isnothing(_surface_limit(d)) && return
     _note_limit!(d, layer)
     isempty(d.unsafe) && return
@@ -179,7 +187,7 @@ end
 
 # The part of the map past the limit.
 function Studies.shade!(ax, d::DrawnMap; given...)
-    layer = _layer(:shade, values(given), _scale(ax))
+    layer = _settings(d.look, :shade; given...)
     limit = _surface_limit(d)
     isnothing(limit) && _nothing_to_shade()
     target = limit.value * d.value.scale
@@ -192,7 +200,7 @@ function Studies.shade!(ax, d::DrawnMap; given...)
 end
 # The cells past the limit.
 function Studies.shade!(ax, d::DrawnField; given...)
-    layer = _layer(:shade, values(given), _scale(ax))
+    layer = _settings(d.look, :shade; given...)
     isnothing(_surface_limit(d)) && _nothing_to_shade()
     _shade_shapes!(ax, d, d.shapes[d.unsafe], layer)
 end
@@ -204,22 +212,22 @@ Fill `shapes` with the shading of `layer`, and note it in the legend, unless the
 """
 function _shade_shapes!(ax, d, shapes, layer)
     isempty(shapes) && return
-    poly!(ax, shapes; color=_hatch(layer))
-    _note!(d, PolyElement(; color=_hatch(layer)), "unsafe")
+    poly!(ax, shapes; color=_hatch(d.look, layer))
+    _note!(d, PolyElement(; color=_hatch(d.look, layer)), "unsafe")
 end
 
 # A ground behind every cell of the grid with a case with no result at a corner, since
 # `contourf!` leaves those cells blank, and with `marker`, a mark on each such case.
 function Studies.holes!(ax, d::DrawnMap; given...)
-    (; color, marker, markersize) = _layer(:holes, values(given), _scale(ax))
+    (; color, marker, markersize) = _settings(d.look, :holes; given...)
     missed = [Point2f(d.x[I[1]], d.y[I[2]]) for I in findall(isnan, d.z)]
     isempty(missed) && return
     blank = [Rect2f(d.x[i], d.y[j], d.x[i + 1] - d.x[i], d.y[j + 1] - d.y[j])
              for i in 1:(length(d.x) - 1), j in 1:(length(d.y) - 1)
              if any(isnan, d.z[i:(i + 1), j:(j + 1)])]
     _behind!(poly!(ax, blank; color), 20)
-    isnothing(marker) || scatter!(ax, missed; marker, markersize, color=look().ink)
+    isnothing(marker) || scatter!(ax, missed; marker, markersize, color=d.look.ink)
     _note!(d, PolyElement(; color), "no result")
 end
 # A line crosses a hole by its bridge instead. The keywords are still checked.
-Studies.holes!(ax, ::Drawn; given...) = (_layer(:holes, values(given), _scale(ax)); nothing)
+Studies.holes!(_, d::Drawn; given...) = (_settings(d.look, :holes; given...); nothing)
