@@ -55,6 +55,16 @@ function solve_steady(ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, relto
     )
     prob = SteadyStateProblem(f, residual.u0, residual.p)
     sol = solve(prob, solver; abstol, reltol, _dynamic_kwargs(solver, abstol)...)
+    return _checked(sol, ssys)
+end
+
+"""
+    _checked(sol, ssys) -> sol
+
+`sol`, after the checks every solve makes of its solution before returning it: a warning when a
+channel temperature lies outside its coolant's validity.
+"""
+function _checked(sol, ssys)
     _warn_outside_validity(sol, ssys)
     return sol
 end
