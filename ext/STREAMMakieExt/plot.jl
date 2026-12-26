@@ -30,28 +30,28 @@ function Makie.plot(
     changes...,
 )
     _check_rows(a)
-    look = Look(look; changes...)
-    sized = haskey(look.figure, :size)
-    return with_theme(study_theme(look)) do
+    changed = Look(look; changes...)
+    sized = haskey(changed.figure, :size)
+    return with_theme(study_theme(changed)) do
         panels = _panels(a, col)
-        fig = Figure(; look.figure...)
-        shape = _shape(_size(a, col, look), sized)
+        fig = Figure(; changed.figure...)
+        shape = _shape(_size(a, col, changed), sized)
         axes = map(enumerate(panels)) do (k, panel)
-            Axis(fig[1, k]; shape..., _axis(a, panel.title, k)..., _settings(look, :axis)...)
+            Axis(fig[1, k]; shape..., _axis(a, panel.title, k)..., _settings(changed, :axis)...)
         end
         length(axes) > 1 && linkaxes!(axes...)
         drawn = map(axes, panels) do ax, panel
-            d = plot!(ax, a; panel.rows, col, look, color, linestyle, marker)
+            d = plot!(ax, a; panel.rows, col, look=changed, color, linestyle, marker)
             isempty(panel.rows) && text!(ax, 0.5, 0.5; text="no result", space=:relative,
-                                         align=(:center, :center), color=look.ink)
+                                         align=(:center, :center), color=changed.ink)
             for (name, layer!) in pairs(ADDED)
-                _shown(a, getproperty(look, name).visible) && layer!(ax, d)
+                _shown(a, getproperty(changed, name).visible) && layer!(ax, d)
             end
             return d
         end
         _keys!(fig, drawn; sized)
         isnothing(col) || isempty(_subtitle(a)) || Makie.Label(
-            fig[0, 1:length(axes)], _subtitle(a); color=look.ink)
+            fig[0, 1:length(axes)], _subtitle(a); color=changed.ink)
         sized || resize_to_layout!(fig)
         return fig
     end
@@ -72,11 +72,17 @@ Draw an answer into an axis, without its limits or a legend, and return what was
 [`limit!`](@ref STREAM.Studies.limit!), [`shade!`](@ref STREAM.Studies.shade!),
 [`crossings!`](@ref STREAM.Studies.crossings!), [`unmet!`](@ref STREAM.Studies.unmet!),
 [`across_hole!`](@ref STREAM.Studies.across_hole!), [`holes!`](@ref STREAM.Studies.holes!) and
-[`legend_blocks`](@ref STREAM.Studies.legend_blocks) to add to. Those draw with the same look,
-and each takes the keywords of its layer as changes to it.
+[`legend_blocks`](@ref STREAM.Studies.legend_blocks) to add to.
 
-The keywords are those of `plot`. `rows` draws only some of the answer's rows, and `col` names
-what differs between them and the rest, so that the lines are not told apart by it.
+`plot!` draws the `lines`, `bridge` and `band` layers of a figure of lines, the `contour` of a
+map and the `cells` of a field. The look's other layers are drawn by their own functions, which
+draw whenever they are called, with the look given here and the keywords of the layer as
+changes to it. The `figure`, `axis`, `legend` and `colorbar` entries are for `plot` alone.
+
+`color`, `linestyle`, `marker`, `col`, `look` and `changes` are as in `plot`. `rows` draws only
+some of the answer's rows, and `col` names what differs between them and the rest, so that the
+lines are not told apart by it. Draw under [`study_theme`](@ref STREAM.Studies.study_theme) of
+the same look for text of the look's size.
 """
 function Makie.plot!(
     ax::Axis,
@@ -90,12 +96,12 @@ function Makie.plot!(
     changes...,
 )
     _check_rows(a)
-    look = Look(look; changes...)
-    _islines(a) && return _draw!(ax, a, rows, col, look; color, linestyle, marker)
+    changed = Look(look; changes...)
+    _islines(a) && return _draw!(ax, a, rows, col, changed; color, linestyle, marker)
     told = filter(!isnothing, (; color, linestyle, marker))
     isempty(told) || throw(ArgumentError(
         "this figure takes no $(join(keys(told), ", ")), which tell lines apart"))
-    return _draw!(ax, a, rows, look)
+    return _ismap(a) ? _draw_map!(ax, a, rows, changed) : _draw!(ax, a, rows, changed)
 end
 
 """
@@ -111,8 +117,9 @@ _check_rows(a) =
 
 What `plot!` drew into one axis, which the other layers read so that they agree with it:
 [`DrawnLines`](@ref), [`DrawnMap`](@ref) or [`DrawnField`](@ref). Each keeps the `answer`, the
-`rows` drawn, the [`Look`](@ref) they were drawn with, and in `notes` the legend entries of the
-layers added so far, as `element => text` pairs.
+`rows` drawn, the [`Look`](@ref STREAM.Studies.Look) they were drawn with, and in `notes` the
+legend entries of the layers added so far, as `element => text` pairs. The docstring of the
+module, in `STREAMMakieExt.jl`, defines the words these files use.
 """
 abstract type Drawn end
 
@@ -168,11 +175,11 @@ _panels(a, ::Nothing) = [(; title=_subtitle(a), a.rows)]
 function _panels(a, col)
     column = _told_by(a, col)
     cases = col === :quantity ? a.rows : [a.rows; _missed(a)]
-    levels = unique(getproperty.(cases, column))
-    col === :quantity || sort!(levels)
-    return [(; title=col === :quantity ? _result_label(a, level).text :
-                     _describe(a.study, [col => level]),
-             rows=filter(r -> r[column] == level, a.rows)) for level in levels]
+    values = unique(getproperty.(cases, column))
+    col === :quantity || sort!(values)
+    return [(; title=col === :quantity ? _result_label(a, value).text :
+                     _describe(a.study, [col => value]),
+             rows=filter(r -> r[column] == value, a.rows)) for value in values]
 end
 
 """

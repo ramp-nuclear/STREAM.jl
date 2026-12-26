@@ -511,10 +511,10 @@ This takes the place of Python STREAM's `stream.viz`.
 
 The code reads in this order. `labels.jl` and `limits.jl` hold what a sweep is declared with,
 `sweep.jl` solves the grid and merges sweeps, `answers.jl` holds the answers and the questions
-that return them, and `required.jl` the question turned around. `drawing.jl` declares the drawing functions with their docstrings and no
-methods: the extension `STREAMMakieExt` gives them their methods when a Makie backend is
-loaded, as `STREAMMeasurementsExt` does for [`UQ.measurements`](@ref STREAM.UQ.measurements).
-Without a Makie backend they have no methods.
+that return them, and `required.jl` the question turned around. `drawing.jl` holds
+[`Look`](@ref) and declares the drawing functions with their docstrings and no methods: the
+extension `STREAMMakieExt` gives them their methods when a Makie backend is loaded, as
+`STREAMMeasurementsExt` does for [`UQ.measurements`](@ref STREAM.UQ.measurements).
 """
 module Studies
 using ModelingToolkit: Symbolics, unknowns

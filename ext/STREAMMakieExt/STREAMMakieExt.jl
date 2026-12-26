@@ -4,9 +4,14 @@
 `plot` and `plot!` for the answers of [`Studies`](@ref STREAM.Studies), and the layers they are
 made of, loaded with a Makie backend such as CairoMakie.jl.
 
-The words a reader of a figure meets, such as case, limit, crossing, band, bridge and layer,
-are defined in [The words of a study](@ref study-words). The files here use them, and the
-words below, which only the code needs.
+The words a reader of a figure meets are defined under "The words of a study" in
+`docs/src/reference/studies.md`. The files here use them, and the words of the code below.
+Three of them matter most here:
+
+- A case with no result, or hole, is a case of the sweep whose solve failed.
+- The band of a line is the range around it from the uncertainties declared in the sweep.
+- The bridge is the dotted line drawn across a case with no result, between the solved cases
+  on either side.
 
 A figure is one of three kinds, by its answer:
 
@@ -23,9 +28,9 @@ A figure is one of three kinds, by its answer:
 2. It splits the answer's rows into panels, one axis each: a single panel, or one for each
    value of the parameter, or quantity, that `col` names.
 3. In each axis `plot!` draws the body of the figure, which is its lines, its contours or its
-   cells, and returns a `Drawn`.
-4. Each layer the look shows then reads the `Drawn`, so that it agrees with the body, adds its
-   marks to the axis, and leaves its notes in the `Drawn`.
+   cells, and for lines their bands and bridges, and returns a `Drawn`.
+4. Each of the other layers the look shows, those in `ADDED`, then reads the `Drawn`, so that
+   it agrees with the body, adds its marks to the axis, and leaves its notes in the `Drawn`.
 5. It adds a color bar, for a map or a field, and one legend for all the panels.
 
 The words of the code:

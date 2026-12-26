@@ -20,7 +20,8 @@ order of `x`:
 
 `distinctions` holds the [`Distinction`](@ref)s that tell the lines apart, `look` the
 [`Look`](@ref STREAM.Studies.Look) they are drawn with, and `notes` the legend entries of the
-layers drawn so far.
+layers drawn so far. The docstring of the module, in `STREAMMakieExt.jl`, defines the words
+used here.
 """
 struct DrawnLines{A<:AbstractAnswer} <: Drawn
     answer::A
@@ -186,7 +187,9 @@ _choices(look, ::Val{:color}, column, n) =
 The color that stands for a quantity on the figure of [`binding`](@ref STREAM.Studies.binding),
 whose answer is one line with each point colored by the quantity that binds there, the one
 whose limit is met first. The `n`th quantity of the answer has the `n`th color of the look's
-`palette`, and the colors start again when they run out.
+`palette`, and the colors start again when they run out. For
+`binding(required(study, :osv, :T_wall; ...))` a point where the wall temperature binds has
+the second color.
 """
 _binder_color(d, row) = _binder_color(d, row.quantity)
 function _binder_color(d, quantity::Symbol)
@@ -317,7 +320,9 @@ end
     _band!(ax, drawn)
 
 The `band` layer, on a sweep with uncertainties: around each line, the band from its `lower`
-to its `upper` value, and with `split` the systematic part of the uncertainty inside it. A
+to its `upper` value, which are the systematic part of the uncertainty plus `sigma` standard
+deviations of the statistical part to either side, and with `split` the systematic part alone
+inside it. A
 point whose neighbours along the line have no band has nothing to join its band to, so it gets
 a vertical bar, `barwidth` wide. A line whose band has no width is left without one. Where a
 point has a value and no band, as on a `Required` whose edges meet no limit in the solved

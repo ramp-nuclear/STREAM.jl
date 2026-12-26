@@ -272,6 +272,14 @@ else
         @test shadings(; look=Look(; shade=true), shade=false) == 0
     end
 
+    @testset "a color given to limit! is drawn as the same color given to plot is" begin
+        ax = new_axis()
+        added = added!(limit!, ax, Makie.plot!(ax, alike); color=:red)
+        given = plots_of(Makie.HLines, axis_of(Makie.plot(alike; limit=(; color=:red))))
+        @test length(added) == length(given) == 2
+        @test allequal(p.color[] for p in [added; given])
+    end
+
     @testset "a layer added to an axis is drawn with the look of what it is added to" begin
         ax = new_axis()
         limit = only(added!(limit!, ax, Makie.plot!(ax, BY_POWER; limit=(; linewidth=5))))
@@ -447,6 +455,14 @@ else
         @test bar.size[] ≈ look().colorbar.size / 2
     end
 
+    @testset "a font size given to a layer is for a scale of 1 too" begin
+        ax = new_axis()
+        drawn = Makie.plot!(ax, BY_POWER; scale=0.5)
+        label = only(filter(p -> p isa Makie.Text,
+                            added!(limit!, ax, drawn; inline=true, fontsize=10)))
+        @test label.fontsize[] == 5
+    end
+
     @testset "a font size given to the figure sizes the text and not the lines" begin
         ax = axis_of(Makie.plot(BY_POWER; figure=(; fontsize=20), crossing=false))
         @test ax.xlabelsize[] == 20
@@ -553,9 +569,11 @@ else
     @testset "look! changes the look later figures start from, and a saved look puts it back" begin
         saved = look()
         look!(; shade=true)
-        shaded_now = shadings()
-        look!(saved)  # the tests that follow start from the session's look
-        @test shaded_now == 1
+        try
+            @test shadings() == 1
+        finally
+            look!(saved)  # the tests that follow start from the session's look
+        end
         @test look() === saved
     end
 
@@ -643,6 +661,7 @@ else
         hot = profile(GIVEN, :wall; at=[:flow => 0.3, :power => 4.0e4])
         @test marks(Makie.plot(hot)) == 0
         @test marks(Makie.plot(hot; crossing=true)) == 1
+        @test marks(Makie.plot(hot; crossing=(; linewidth=3))) == 1
     end
 
     """

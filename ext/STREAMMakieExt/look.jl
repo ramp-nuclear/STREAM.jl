@@ -92,7 +92,7 @@ end
 The keywords of an entry of the look that are a width, a size or a gap, which the look's
 `scale` multiplies.
 """
-const SIZES = (:linewidth, :markersize, :strokewidth, :barwidth, :spacing, :patchsize, :rowgap,
+const SIZES = (:fontsize, :linewidth, :markersize, :strokewidth, :barwidth, :spacing, :patchsize, :rowgap,
                :colgap, :patchlabelgap, :titlegap, :groupgap, :spinewidth, :xtickwidth,
                :ytickwidth, :xticksize, :yticksize, :xgridwidth, :ygridwidth, :size,
                :tickwidth, :ticksize)
@@ -101,11 +101,13 @@ const SIZES = (:linewidth, :markersize, :strokewidth, :barwidth, :spacing, :patc
     _settings(look, name; given...) -> NamedTuple
 
 What to draw with for the entry `name` of the look: the entry with the changes `given`, its
-widths, sizes and gaps, those named in [`SIZES`](@ref), multiplied by the look's `scale`.
+widths, sizes and gaps, those named in [`SIZES`](@ref), multiplied by the look's `scale`. A
+size of `nothing` stays so.
 """
 function _settings(look, name; given...)
     entry = _changed(name, getproperty(look, name), values(given))
-    scaled = (; (k => look.scale .* entry[k] for k in SIZES if haskey(entry, k))...)
+    sized = filter(k -> !isnothing(get(entry, k, nothing)), SIZES)
+    scaled = NamedTuple{sized}(map(k -> look.scale .* entry[k], sized))
     return Base.structdiff(merge(entry, scaled), (; visible=true))
 end
 

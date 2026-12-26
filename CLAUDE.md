@@ -179,7 +179,7 @@ src/
     sweep.jl                # Sweep, sweep, holes and merge
     answers.jl              # how a case is read; profile, collapse, field and their tables
     required.jl             # required, binding, crossings
-    drawing.jl              # the names the Makie extension gives methods to, documented
+    drawing.jl              # Look, and the names the Makie extension gives methods to
 ext/
   STREAMDistributionsExt.jl # a Distribution as a UQ input, loaded with Distributions.jl
   STREAMMeasurementsExt.jl  # UQ.measurements, loaded with Measurements.jl

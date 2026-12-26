@@ -19,9 +19,10 @@ An entry that is a `NamedTuple` is merged into the one there, so `shade=(; alpha
 the rest of the shading. An entry is read as `look.shade.alpha`.
 
 # Arguments
-- `scale`: multiplies the size of the text and every width, marker size and gap in the look,
-  which are given for a `scale` of 1, with text of size 13. The axes keep their size, so 1.5
-  suits a slide
+- `scale`: multiplies the size of the text and every width, marker size, gap and `fontsize`
+  the look lists, which are given for a `scale` of 1, with text of size 13. The axes keep
+  their size, so 1.5 suits a slide. An attribute passed on to Makie that the look does not
+  list, such as `axis=(; xlabelsize=20)`, is taken as given
 - `palette`: the colors that tell quantities apart
 - `ramp`: the colormap of maps and fields, and of lines that differ by a number
 - `ink`: the color of the text, and of the marks in the legend
@@ -38,8 +39,9 @@ the rest of the shading. An entry is read as `look.shade.alpha`.
   `figure=(; fontsize)` sizes the text alone
 
 The other entries are the layers, one for each thing drawn. A layer takes `false` to be left
-out, `true` to be drawn, or a `NamedTuple` of changes, which draws it as well unless
-`visible=false` is among them.
+out, `true` to be drawn, or a `NamedTuple` of changes, which draws it as well. So a look that
+only restyles `shade`, `across_hole` or `crossing` gives its change with `visible=false`, or
+for `crossing` with `visible=Makie.automatic`, which draws it on a `Collapsed` alone.
 
 | layer | without asking | what it draws |
 |:--|:--|:--|
@@ -91,8 +93,8 @@ function look! end
     study_theme(look=look()) -> Makie.Theme
 
 The Makie theme `plot(answer)` draws under, made from a [`Look`](@ref).
-`with_theme(study_theme()) do ... end` gives axes of your own the same text, spines and
-legend, for `plot!` to draw into with the same look.
+`with_theme(study_theme(slide)) do ... end` gives axes of your own the text, spines and legend
+of a look, and `plot!(ax, answer; look=slide)` draws into them with the same one.
 """
 function study_theme end
 

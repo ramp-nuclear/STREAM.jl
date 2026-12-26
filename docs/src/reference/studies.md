@@ -69,7 +69,7 @@ Here `s` is a parameter the answer leaves free.
 | which values were read across a case with no result | `plot(answer; across_hole=true)` |
 | other levels or colors on a map | `plot(answer; contour=(; levels=1:0.5:4, colormap=:inferno))` |
 | several answers in one figure, or lines of your own | `plot!(ax, answer)` |
-| everything larger, for a slide | `plot(answer; scale=1.5)` |
+| larger text, lines and marks, for a slide | `plot(answer; scale=1.5)` |
 | one look on several figures | `slide = Look(; scale=1.5, legend=(; position=:bottom))`, `plot(answer; look=slide)` |
 | the same look on every figure | `look!(; palette=["#c0392b", "#16a085"])` |
 

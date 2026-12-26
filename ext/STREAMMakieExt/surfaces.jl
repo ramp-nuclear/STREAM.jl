@@ -1,7 +1,7 @@
 """
     DrawnMap
 
-What [`_draw!`](@ref) drew in one axis for a `Collapsed` over two parameters: the filled
+What [`_draw_map!`](@ref) drew in one axis for a `Collapsed` over two parameters: the filled
 contours, `body`, and the grid they are drawn on, `z` at the points `x` by `y`, in the units of
 the axes and of the `value` label. A case with no result is `NaN` in `z`.
 """
@@ -35,7 +35,7 @@ struct DrawnField{A<:AbstractAnswer} <: Drawn
 end
 
 """
-    _draw!(ax, answer, rows, look) -> DrawnMap
+    _draw_map!(ax, answer, rows, look) -> DrawnMap
 
 The body of a map: the filled contours of the one quantity of a `Collapsed` over the grid of
 its two `versus` parameters. The levels span the values of every panel, so that panels share
@@ -46,7 +46,7 @@ limit.
 - `ArgumentError`: for more than one quantity, fewer than two values of either parameter, more
   than one case at a point of the grid, or no finite value
 """
-function _draw!(ax, a, rows, look)
+function _draw_map!(ax, a, rows, look)
     s = a.study
     length(a.quantities) == 1 ||
         throw(ArgumentError("a map shows one quantity: draw each in a figure of its own"))
