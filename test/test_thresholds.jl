@@ -540,10 +540,17 @@ end
         wall(t) = 300.0 + 400.0 * t * (1 - t)
         ramp = build_loop(; n=5, T_wall=wall)
         op = [ramp.T_wall_callable => wall]
-        run = solve_transient(ramp, solve_steady(ramp, op), 0.0:0.25:1.0; overrides=op)
+        steady = solve_steady(ramp, op)
+        run = @test_logs (:warn,) solve_transient(ramp, steady, 0.0:0.25:1.0; overrides=op)
         rows = domain_report(run, ramp)
         @test getproperty.(rows, :time) == fill(0.25, 5)
         @test getproperty.(rows, :value) ≈ fill(400.0, 5)
+
+        @testset "and its solve warns of the farthest, with that time" begin
+            warning = r"ch\.T_wall_outer\[\d\] = 400\.0 °C is outside .*, first at 0\.25 s\."
+            @test_logs (:warn, warning) solve_transient(ramp, steady, 0.0:0.25:1.0;
+                                                        overrides=op)
+        end
     end
 
     @testset "below the range, the coolant temperature is listed with the wall" begin

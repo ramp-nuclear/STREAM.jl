@@ -132,9 +132,9 @@ there could settle on a state that balances only because of it. The three-argume
 `μ(H2O, 600.0, ATM)`, is the fit as published, at any temperature.
 
 A solution with a temperature outside the range was solved with held properties there.
-[`solve_steady`](@ref) warns of it, and [`Thresholds.domain_report`](@ref) lists every such
-coolant and wall temperature in the channels of a steady or transient solution, by channel and
-cell:
+[`solve_steady`](@ref) and [`solve_transient`](@ref) warn of it, and
+[`Thresholds.domain_report`](@ref) lists every such coolant and wall temperature in the
+channels of a steady or transient solution, by channel and cell:
 
 ```julia
 Thresholds.domain_report(sol, sys)   # empty when every channel temperature is inside

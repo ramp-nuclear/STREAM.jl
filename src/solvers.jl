@@ -61,8 +61,9 @@ end
 """
     _checked(sol, ssys) -> sol
 
-`sol`, after the checks every solve makes of its solution before returning it: a warning when a
-channel temperature lies outside its coolant's validity.
+`sol`, after the checks [`solve_steady`](@ref) and [`solve_transient`](@ref) make of a
+solution before returning it: a warning when a channel temperature lies outside its coolant's
+validity.
 """
 function _checked(sol, ssys)
     _warn_outside_validity(sol, ssys)
@@ -73,15 +74,17 @@ end
     _warn_outside_validity(sol, ssys)
 
 Warn when `sol` holds a temperature outside the validity of its channel's coolant, naming the
-one farthest outside.
+one farthest outside, and for a transient the first saved time it is outside at.
 """
 function _warn_outside_validity(sol, ssys)
     rows = Thresholds.domain_report(sol, ssys)
     isempty(rows) && return
-    (; site, variable, cell, value, validity) =
+    (; site, variable, cell, time, value, validity) =
         argmax(row -> Thresholds._excursion(row.validity, row.value), rows)
+    since = isnothing(time) ? "" : ", first at $time s"
     @warn "$site.$variable[$cell] = $(round(value; sigdigits=5)) °C is outside the " *
-          "$(first(validity)) to $(last(validity)) °C its coolant's properties hold over. " *
+          "$(first(validity)) to $(last(validity)) °C its coolant's properties hold over" *
+          "$since. " *
           "Thresholds.domain_report lists all $(length(rows)) such temperatures"
 end
 
@@ -158,6 +161,10 @@ than an interpolation inside a step. A smooth run takes long steps, and values r
 interpolant between them can stray well past the tolerance: a draining pool's level was off by
 0.5 m that way. `tstops` passed by the caller are kept alongside.
 
+A solution with a channel temperature outside its coolant's
+[`validity`](@ref STREAM.Substances.validity) at a saved time is returned with a warning, as
+[`solve_steady`](@ref) gives.
+
 # Returns
 `SciMLBase.ODESolution`. Access time-dependent results via `sol[ssys.component.variable, :]`.
 """
@@ -170,8 +177,9 @@ function solve_transient(
     init = isnothing(build_initializeprob) ? (;) : (; build_initializeprob)
     op = [op; _unset_arrays(ssys)]
     prob = ODEProblem(ssys, op, tspan; warn_initialize_determined=false, init...)
-    return solve(prob, solver; saveat=t, callback=callbacks, initializealg,
-                 merge(values(kwargs), _saved_steps(prob, t, kwargs))...)
+    sol = solve(prob, solver; saveat=t, callback=callbacks, initializealg,
+                merge(values(kwargs), _saved_steps(prob, t, kwargs))...)
+    return _checked(sol, ssys)
 end
 
 """
