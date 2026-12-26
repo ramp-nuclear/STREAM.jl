@@ -65,7 +65,8 @@ Quantities with one value per cell, in every case `at` selects, or in one soluti
   a value of the quantity. A parameter alone, as in `over=:time`, takes the reducer of each
   quantity's limit, as a quantity alone does in [`collapse`](@ref). A reducer sees the values
   solved, or the states saved, and nothing between them. Where any of those has no result,
-  neither has the reduction. The reducer is applied to each edge of a band by itself, so `lower`
+  neither has the reduction, except that a run that stopped early is taken over the time it
+  reached. The reducer is applied to each edge of a band by itself, so `lower`
   and `upper` bound the result of `minimum` and `maximum`, and not of a reducer that falls as its
   values rise
 - `along`: the cells' positions, such as
@@ -351,5 +352,6 @@ function Base.show(io::IO, ::MIME"text/plain", a::AbstractAnswer)
     isempty(a.at) || print(io, " at ", _describe(a.study, a.at))
     print(io, ": $(length(a.rows)) rows")
     isempty(a.missed) || print(io, ", $(length(a.missed)) cases with no result left out")
+    _show_stopped(io, a.study)
     _show_holes(io, a.study)
 end

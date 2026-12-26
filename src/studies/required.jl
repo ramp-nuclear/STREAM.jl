@@ -301,6 +301,7 @@ function Base.show(io::IO, ::MIME"text/plain", a::Required)
     isnothing(a.study.over) || print(io, ", ", _over_text(a.study))
     isempty(a.at) || print(io, " at ", _describe(a.study, a.at))
     foreach(r -> print(io, "\n  ", _sentence(a, r)), a.rows)
+    _show_stopped(io, a.study)
     _show_holes(io, a.study)
 end
 

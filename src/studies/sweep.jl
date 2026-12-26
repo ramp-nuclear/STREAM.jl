@@ -119,12 +119,15 @@ _pairs(ps) = collect(Pair, ps)
     Hole
 
 A case of a [`Sweep`](@ref) that gave no result: the `reason`, and the `error` it threw, or
-`nothing`.
+`nothing`. A time past the end of a run that stopped early holds the last time the run reached
+in `stopped_at`, and every other hole holds `nothing` there.
 """
 struct Hole
     reason::String
     error::Any
+    stopped_at::Union{Float64,Nothing}
 end
+Hole(reason, error) = Hole(reason, error, nothing)
 
 """
     Sweep
@@ -183,7 +186,7 @@ function _as_study(sol::ODESolution, outputs=nothing, getters=Dict{Any,Any}())
              for (k, time) in zip(saved, times)]
     unsaved = filter(>(last(times)), [last(sol.prob.tspan)])
     cut = Hole("nothing was saved past $(_number(last(times))) s, and the run returned " *
-               "$(sol.retcode)", nothing)
+               "$(sol.retcode)", nothing, last(times))
     solutions = [cases; fill(cut, length(unsaved))]
     return Sweep(nothing, Any[:time], [[times; unsaved]], solutions,
                  [_at_saved.(Ref(outputs), saved); map(Returns(nothing), unsaved)], false,
@@ -231,8 +234,9 @@ With `times`, the study has one more parameter, `:time`, after those swept. Each
 solved to steady state at `first(times)`, and a transient runs from it with every parameter held
 there, except those `overrides` changes. A case is one run at one of the `times`, after any event
 at that time; what a run saves between the `times` is in no case. A run that stops early has no
-result past its last state. One that `check` turns down, that saved nothing past its start, or
-that fails anywhere while it carries `uncertainties`, has none at any time.
+result past its last state, and an answer `over` time takes it over the time it reached. A
+run that `check` turns down, that saved nothing past its start, or that fails anywhere while
+it carries `uncertainties`, has none at any time.
 
 ```julia
 study = sweep(ssys, Pair[], ssys.fuel.power => 1e4:1e4:8e4, ssys.pump.ṁ0 => [0.2, 0.3];
@@ -806,24 +810,79 @@ _is_reduced((; study, axis)::Reduction, parameter) =
 
 `study` with one parameter less. A quantity in one of its cases is, cell by cell, the `reducer`
 of its values along `axis`, or the worst of them for its limit when `reducer` is `nothing`. A
-case is a hole when any of those it is made of is.
+case is a hole when any of those it is made of is. Over time, a run that stopped early is made
+of the times it reached.
 """
 function _over(s::Sweep, (axis, reducer)::Pair)
     d, label = _dimension(s, axis), _label(s, axis)
     rest = setdiff(1:ndims(s.solutions), d)
-    cases = eachslice(CartesianIndices(s.solutions); dims=Tuple(rest))
-    solutions = map(cases) do along
-        missed = findall(I -> _ishole(s, I), along)
-        isempty(missed) && return [s.solutions[I] for I in along]
-        k = first(missed)
-        return Hole("there is none at $(length(missed)) of the $(length(along)) values of " *
-                    "$(label.text), the first at " *
-                    "$(_in_unit(label, s.levels[d][k]; given=true)): " *
-                    s.solutions[along[k]].reason, nothing)
+    cases = map(along -> _taken(s, axis, along),
+                eachslice(CartesianIndices(s.solutions); dims=Tuple(rest)))
+    solutions = map(cases) do taken
+        missed = findall(I -> _ishole(s, I), taken)
+        isempty(missed) && return [s.solutions[I] for I in taken]
+        first_missed = taken[first(missed)]
+        return Hole(
+            "there is none at $(length(missed)) of the $(length(taken)) values of " *
+            "$(label.text), the first at " *
+            "$(_in_unit(label, s.levels[d][first_missed[d]]; given=true)): " *
+            s.solutions[first_missed].reason, nothing)
     end
     return Sweep(s.ssys, s.parameters[rest], s.levels[rest], solutions,
                  map(Returns(nothing), cases), s.banded, s.limits, s.labels,
                  Reduction(s, axis, reducer, cases), s.places[rest])
+end
+
+"""
+    _past_stop(solution) -> Bool
+
+Whether a case is a time past the end of a run that stopped early.
+"""
+_past_stop(h::Hole) = !isnothing(h.stopped_at)
+_past_stop(_) = false
+
+"""
+    _taken(study, axis, along) -> Vector
+
+The cases an answer over `axis` is made of, among those `along` it: all of them, or over time
+all but the times past the end of a run that stopped early. Where no time is left, it is all
+of them.
+"""
+function _taken(s::Sweep, axis, along)
+    _same(axis, :time) || return collect(along)
+    reached = filter(I -> !_past_stop(s.solutions[I]), along)
+    return isempty(reached) ? collect(along) : reached
+end
+
+"""
+    _stopped_early(study) -> Vector{Hole}
+
+The first time past its end of each run that an answer over time took over the time it
+reached.
+"""
+_stopped_early(s::Sweep) = _stopped_early(s.over)
+_stopped_early(::Nothing) = Hole[]
+function _stopped_early((; study, axis, cases)::Reduction)
+    _same(axis, :time) || return _stopped_early(study.over)
+    rest = Tuple(setdiff(1:ndims(study.solutions), _dimension(study, axis)))
+    runs = eachslice(study.solutions; dims=rest)
+    return Hole[first(filter(_past_stop, run))
+                for (run, taken) in zip(runs, cases) if length(taken) < length(run)]
+end
+
+"""
+    _show_stopped(io, study)
+
+Print how many runs an answer over time took over the time they reached, and why the one that
+stopped first has no result after it.
+"""
+function _show_stopped(io, s)
+    stopped = _stopped_early(s)
+    isempty(stopped) && return
+    one = length(stopped) == 1
+    print(io, "\n  $(length(stopped)) run", one ? "" : "s", " stopped early and ",
+          one ? "is" : "are", " taken over the time reached", one ? ": " : ", the first: ",
+          argmin(h -> h.stopped_at, stopped).reason)
 end
 
 """

@@ -610,10 +610,27 @@ end
     @test [r.value for r in rows] == maximum(stack(SCRAM[FACE]); dims=2)[:]
 end
 
-@testset "a run that stopped early has no value over its whole time" begin
-    answer = profile(CUT, FACE; over=:time => maximum)
-    @test isempty(table(answer))
-    @test answer.missed == [(;)]
+@testset "a run that stopped early is taken over the time it reached" begin
+    rows = table(profile(CUT, FACE; over=:time => maximum))
+    @test [r.value for r in rows] == maximum(stack(CUT[FACE]); dims=2)[:]
+end
+
+@testset "$name over the time of a run that stopped early prints that it did" for
+    (name, answer) in (
+        ("a profile", profile(CUT, FACE; over=:time => maximum)),
+        ("a requirement", required(PARTED, :face; solve_for=HEAD, over=:time)),
+    )
+    @test occursin("1 run stopped early and is taken over the time reached: nothing was saved",
+                   sprint(show, MIME"text/plain"(), answer))
+end
+
+@testset "an answer over only times past the end of a run that stopped early has none" begin
+    @test profile(CUT, FACE; at=:time => 5.0, over=:time => maximum).missed == [(;)]
+end
+
+@testset "a parameter taken over before time has no result past a run's stop" begin
+    @test isempty(table(profile(PARTED, :face; over=[HEAD => maximum, :time => maximum])))
+    @test !isempty(table(profile(PARTED, :face; over=[:time => maximum, HEAD => maximum])))
 end
 
 @testset "a field taken over time has the highest value each cell was saved at" begin
@@ -781,8 +798,11 @@ end
     @test [(h.pump_dP_pump, h.time) for h in holes(PARTED)] == [(4.0e4, t) for t in 1.25:0.25:3.0]
 end
 
-@testset "an answer over the time of a transient that stopped early has none" begin
-    @test collapse(PARTED, :face; versus=HEAD, over=:time).missed == [(; pump_dP_pump=4.0e4)]
+@testset "a swept transient that stopped early is taken over the time it reached" begin
+    stopped = only(r for r in table(collapse(PARTED, :face; versus=HEAD, over=:time))
+                   if r.pump_dP_pump == 4.0e4)
+    reached = table(collapse(PARTED, :face; versus=:time, at=HEAD => 4.0e4))
+    @test stopped.value == maximum(r.value for r in reached)
 end
 
 @testset "the merged halves of a sweep of transients give the answers of the whole" begin

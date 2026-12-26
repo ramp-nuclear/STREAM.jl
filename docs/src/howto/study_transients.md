@@ -211,9 +211,9 @@ limiting = binding(allowed)
 ## Read a run that stopped early
 
 A run can stop before its last time, when a state in `abort_states` is entered or when the
-solver fails. The end of the time span is then a case with no result, so an answer over the whole
-time has none either, and prints why. Here the run stops when the last cell of the wall has cooled
-to 60 °C:
+solver fails. The times after the stop are then cases with no result. An answer over time
+uses the times the run reached, and prints that it stopped and why. Here the run stops when
+the last cell of the wall has cooled to 60 °C:
 
 ```@example transients
 push!(machine, (:SCRAM => :COLD, wall[n] < 60.0, "cooled down"))
