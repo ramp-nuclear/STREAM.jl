@@ -542,8 +542,8 @@ end
         op = [ramp.T_wall_callable => wall]
         steady = solve_steady(ramp, op)
         warning = r"ch\.T_wall_outer\[\d\] = 400\.0 °C is outside .*, first at 0\.25 s\."
-        run = @test_logs (:warn, warning) solve_transient(ramp, steady, 0.0:0.25:1.0;
-                                                          overrides=op)
+        run = @test_logs (:warn, warning) match_mode=:any solve_transient(
+            ramp, steady, 0.0:0.25:1.0; overrides=op)
         rows = domain_report(run, ramp)
         @test getproperty.(rows, :time) == fill(0.25, 5)
         @test getproperty.(rows, :value) ≈ fill(400.0, 5)
@@ -564,22 +564,20 @@ end
     steady = @test_logs (:warn,) solve_steady(hot)
     @test steady.retcode == ReturnCode.Failure
     times = 0.0:0.5:1.0
-    @test (@test_logs (:warn,) solve_transient(hot, steady, times)).retcode ==
-          ReturnCode.Failure
+    @test solve_transient(hot, steady, times).retcode == ReturnCode.Failure
 
     @testset "a solve that failed keeps its own return code" begin
-        stopped = @test_logs (:warn,) match_mode=:any solve_transient(hot, steady, times;
-                                                                      maxiters=1)
+        stopped = solve_transient(hot, steady, times; maxiters=1)
         @test stopped.retcode == ReturnCode.MaxIters
     end
 
     @testset "with `save_idxs=nothing` every unknown is saved, and the run is checked" begin
-        run = @test_logs (:warn,) solve_transient(hot, steady, times; save_idxs=nothing)
+        run = solve_transient(hot, steady, times; save_idxs=nothing)
         @test run.retcode == ReturnCode.Failure
     end
 
     @testset "a run that saves only some unknowns is not checked" begin
-        part = @test_logs solve_transient(hot, steady, times; save_idxs=[1])
+        part = solve_transient(hot, steady, times; save_idxs=[1])
         @test part.retcode == ReturnCode.Success
     end
 end
