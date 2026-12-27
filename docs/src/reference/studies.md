@@ -49,6 +49,7 @@ limit declared in it. A quantity with no limit takes a reducer, as in `q => maxi
 | the highest value each cell reaches in a transient | `profile(sol, q; over=:time => maximum)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
 | the power a transient allows | `required(study, q; solve_for=p, over=:time)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
 | when a transient reaches a value | `required(sol, q => maximum; solve_for=:time, equals=95.0)` | [Ask a transient the questions of a study](../howto/study_transients.md) |
+| when each run of a sweep tripped | `collapse(study, :t_trip => identity; versus=p, at=:time => 0.0)`, with the trip time an output, [as below](@ref study-trip-times) | [Ask a transient the questions of a study](../howto/study_transients.md) |
 | the worst value over a parameter, in place of one line for each | `collapse(study, q; versus=p, over=r => maximum)` | [Ask your own question of a study](../howto/study_questions.md) |
 | a margin with its uncertainty, or its conservative edge | `uncertainties` in the sweep, then `bound=:conservative` | [Judge a study on its uncertainty](../howto/study_uncertainty.md) |
 | the cases with no result, and why | `holes(study)` | [Find out why a case has no result](../howto/study_holes.md) |
@@ -79,6 +80,25 @@ A map over two parameters shows one value at each point, so give `s` to `at` or 
 panel for each of its values with `plot(answer; col=s)`. A field shows one case, so every parameter
 goes to `at` or `over`.
 [Ask your own question of a study](../howto/study_questions.md) works through `over` on an example.
+
+### [Trip times](@id study-trip-times)
+
+A sweep of transients keeps the time of each trip when `output` returns it. The machine still holds
+the trip of the run just solved when `output` is called:
+
+```julia
+study = sweep(sys, op, p => values; times=0.0:0.1:10.0,
+              callbacks=machine_callbacks(sys, machine), machines=[machine],
+              output=sol -> (; t_trip=machine.t_state))
+trips = collapse(study, :t_trip => identity; versus=p, at=:time => 0.0)
+table(trips)  # a row for each value of p, with the time of its trip in `value`
+```
+
+`at` is needed because every output of such a study has a value at every one of the `times`. The
+trip time is one number for the whole run, so it is the same at all of them, and `at=:time => 0.0`
+reads it once. Without `at` there is a line for each time, all on top of each other. `identity` is
+there because `t_trip` has no limit and is a single number, with no cells to pick from. A run that
+never trips reads 0.0.
 
 ## Get the figure you want
 
