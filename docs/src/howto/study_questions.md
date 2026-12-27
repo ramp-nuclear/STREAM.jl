@@ -136,20 +136,38 @@ plot(collapse(study, superheat => maximum => Label("Wall above coolant", "K"); v
 
 ## Take the worst over a parameter
 
-`over` reduces a parameter away, in place of a line for each of its values. Suppose the gap as
-built may be any of those swept. The hottest the wall then gets at each power is the highest value
-over the gaps:
+Asked against the power, the wall temperature has a line for each of the five gaps. Suppose the
+gap as built may be any of the five, and you want one line: how hot the wall can get at each power,
+whichever gap it turns out to be. `over=gap => maximum` gives that line:
 
 ```@example questions
 plot(collapse(study, wall; versus=power, over=gap => maximum))
 ```
 
-`over=gap` alone takes the reducer from the limit, here the same one. Use it for several
-quantities, when one is safe below its limit and another above.
+Each point of the line is found in two steps. First `over` goes through the wall cell by cell, and
+keeps the highest of the five temperatures the cell has, one for each gap. That leaves one
+temperature for each of the ten cells, and `collapse` then takes the hottest cell, as it did without
+`over`.
 
-`over` is applied first, to each cell; the quantity's own reducer, here the one its limit gives,
-then acts on the result. The power at which the wall stays within its limit whatever the gap is
-the one the worst gap allows:
+The function after `gap =>` is your choice. With `minimum`, each cell keeps the lowest of its five
+temperatures, so the line is the wall at its coolest gap. With `over=gap` and no function, the
+sweep's limit decides. The limit on the wall is `at_most(125.0)`, so a hotter wall is a worse one,
+and `over=gap` means `over=gap => maximum`. A quantity whose limit is an `at_least` would get
+`minimum`. Here are the three beside each other:
+
+```@example questions
+line(over) = [round(r.value; digits=1) for r in table(collapse(study, wall; versus=power, over))]
+@assert line(gap) == line(gap => maximum) # hide
+@assert all(line(gap => minimum) .< line(gap => maximum)) # hide
+(; given=line(gap => maximum), from_limit=line(gap), coolest=line(gap => minimum))
+```
+
+The coolant temperature has no limit in this sweep, so it always needs the function written out, as
+in `collapse(study, channel.T => last; versus=power, over=gap => maximum)`, the hottest outlet over
+the gaps.
+
+[`required`](@ref STREAM.Studies.required) takes `over` too. This is the power that keeps the wall
+within its limit whichever gap is built, and it is the power the worst gap allows:
 
 ```@example questions
 any_gap = required(study, wall; solve_for=power, over=gap => maximum)

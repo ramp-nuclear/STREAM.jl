@@ -54,12 +54,31 @@ limit declared in it. A quantity with no limit takes a reducer, as in `q => maxi
 | the cases with no result, and why | `holes(study)` | [Find out why a case has no result](../howto/study_holes.md) |
 | the numbers behind any answer | `DataFrame(table(answer))` | [A parameter study](../tutorials/10_parameter_study.md) |
 
-`at=[s => value]` picks cases by a third parameter `s`, and `at=[s => [value, other]]` several.
-Left free, `s` gives a line for each of its values. `over=s => maximum` takes the answer over them
-instead, or over those `at` picks, and `over=s` alone takes each quantity at its worst for its
-limit. A map needs `s` fixed, taken over or put on `col`, and a field needs every parameter fixed
-or taken over.
 `sigma` sets the width of the uncertainty band.
+
+### [A parameter that is not on an axis](@id study-over)
+
+Say the sweep has a third parameter `s`, solved at 1, 2 and 3, and you ask for `q` against `p`.
+These are the choices for `s`:
+
+| Write | What you get |
+|:---|:---|
+| nothing | three lines, one for each value of `s` |
+| `at=s => 2` | one line, at `s = 2` |
+| `at=s => [1, 2]` | two lines |
+| `over=s => maximum` | one line. Each cell of `q` keeps the highest of the three values it has at `s = 1, 2, 3` |
+| `over=s => minimum` | the same with the lowest. Any function that takes a cell's values in order of `s` and returns one will do |
+| `over=s` | the same, with the function chosen by the limit of `q`: `maximum` for an `at_most`, `minimum` for an `at_least`. A `q` with no limit is an error |
+| `at=s => [1, 2], over=s => maximum` | one line, from the values at `s = 1` and `s = 2` alone |
+
+`over` goes first, and works cell by cell. The reducer of `q` then picks among the cells, so
+`collapse(study, q => last; versus=p, over=s => maximum)` is the last cell, at the highest value it
+has over `s`.
+
+A map over two parameters shows one value at each point, so give `s` to `at` or `over`, or draw a
+panel for each of its values with `plot(answer; col=s)`. A field shows one case, so every parameter
+goes to `at` or `over`.
+[Ask your own question of a study](../howto/study_questions.md) works through `over` on an example.
 
 ## Get the figure you want
 
@@ -96,6 +115,7 @@ Here `s` is a parameter the answer leaves free.
 | case | one combination of the swept values, solved once |
 | case with no result, or hole | a case whose solve failed, or that `check` turned down. [`holes`](@ref STREAM.Studies.holes) lists them |
 | quantity | something read from a solution: a key of the sweep's outputs, a variable, or a function of the solution |
+| reducer | a function that turns several values into one, such as `maximum` or `last`. In `q => maximum` it picks among the cells of `q`, and in `over=s => maximum` among the values a cell has over `s` |
 | limit | a value a quantity must stay [`at_least`](@ref STREAM.Studies.at_least) or [`at_most`](@ref STREAM.Studies.at_most). The side it must stay on is safe, the other unsafe |
 | answer | what a question returns: a table, which `plot` draws |
 | profile | a quantity cell by cell, with a line for each case |

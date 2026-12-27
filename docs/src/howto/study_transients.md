@@ -107,11 +107,14 @@ plot(field(sol, sys.cell.fuel; at=:time => 1.0))
 plot(profile(sol, wall; over=:time => maximum))
 ```
 
-`field` takes it too. In `collapse` and `required`, `over` is applied first, to each cell; the
-quantity's own reducer then acts on the result. `at` chooses the times it is taken over, so
-`at=:time => 0.0:0.05:1.0, over=:time => maximum` is the highest value in the first second.
-[Ask your own question of a study](study_questions.md) takes a sweep over one of its parameters
-the same way.
+`field` takes it too. In `collapse` and `required`, `over` goes first and works cell by cell. In
+`collapse(study, wall => last; versus=power, over=:time => maximum)`, on a sweep of transients such
+as the one below, each cell keeps the highest temperature it reaches during the run, and `last` then
+picks the cell at the outlet.
+
+`at` chooses the times `over` looks at, so `at=:time => 0.0:0.05:1.0, over=:time => maximum` is the
+highest value in the first second. [Ask your own question of a study](study_questions.md) uses
+`over` on a swept parameter the same way.
 
 A reduction sees the saved times and nothing between them. The same run saved once a second,
 and at the trip, misses the peak by almost 6 K:
@@ -194,11 +197,8 @@ At one of the `times` that an event falls on, the case is the state after the ev
 stops early has no result at the times after it.
 
 With `uncertainties`, as in [Judge a study on its uncertainty](study_uncertainty.md), the outputs
-carry a band at every time. That needs a run without callbacks, since the time of a trip has no
-derivative to carry it. Unlike a run without uncertainties, one that fails midway has no
+carry a band at every time. Unlike a run without uncertainties, one that fails midway has no
 result at any time.
-
-## Find the power a transient allows
 
 !!! warning "No uncertainty band on a run with callbacks"
     `sweep` refuses `uncertainties` together with `callbacks` or `machines`, so a run that can trip
@@ -207,6 +207,8 @@ result at any time.
     time. For a run that trips, sample it as
     [Propagate input uncertainties](uncertainty.md) does with
     [`monte_carlo`](@ref STREAM.UQ.monte_carlo).
+
+## Find the power a transient allows
 
 `over=:time`, with no reducer, takes each quantity at its worst for the limit it has: the highest
 wall temperature and the lowest OSV ratio. `required` then gives the power at which the worst
