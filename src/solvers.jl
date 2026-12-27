@@ -159,7 +159,8 @@ each time it is indexed. The copy holds the machine as the run left it, so the v
 those of the run when the machine is reset or runs again.
 """
 function _frozen(sol::SciMLBase.ODESolution)
-    # Copied together: a system with discrete variables holds its parameters in both.
+    # The parameters are the one part of `sol` that a later run changes, through a machine they
+    # hold. `discretes` holds the same object, so the two are copied together.
     p, discretes = deepcopy((sol.prob.p, sol.discretes))
     sol = SciMLBase.@set sol.prob.p = p
     return SciMLBase.@set sol.discretes = discretes
