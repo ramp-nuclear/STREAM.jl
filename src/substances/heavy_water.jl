@@ -177,11 +177,11 @@ julia> latent_heat(D2O, 100.0)
 ```
 """
 function latent_heat(::HeavyWater, T, p)
-    X = 371.49 - T
+    X = abs(371.49 - T)
     A = 508093.6669
     B = 17006.921765
     C = -11.009078
-    return 1e3 * sqrt(A + B * X + C * X^2)
+    return 1e3 * sqrt(abs(A + B * X + C * X^2))
 end
 
 """
@@ -199,7 +199,7 @@ julia> surface_tension(D2O, 100.0)
 ```
 """
 function surface_tension(::HeavyWater, T, p)
-    X = (373.99 - T) / 647.15
+    X = abs(373.99 - T) / 647.15
     A = 2.44835759e-1
     B = 1.269
     C = -6.60709649e-1

@@ -247,12 +247,11 @@ What remains:
   `monte_carlo` do the solving, and the derivatives are a value the caller keeps rather than a
   cache. A steady problem and a transient are separate types, not one constructor told apart
   by its arguments.
-- **A coolant property keeps its edge value outside the coolant's range.** `stream-next`
-  declares the same ranges, 0.1 to 350 °C for H₂O and 3.8 to 300 °C for D₂O, and only reports a
-  state outside them, so its fits are still read there. Here the two-argument property forms
-  hold at the edge, since past it the fits bend and cross zero and a steady solve could settle
-  on a state that balanced only for that reason. `Thresholds.domain_report` is the report, and
-  `solve_steady` and `solve_transient` warn and return such a solution as failed.
+- **A solve checks the coolant's range itself.** `stream-next` declares the same ranges, 0.1 to
+  350 °C for H₂O and 3.8 to 300 °C for D₂O, and its `domain_report` runs when the user calls
+  it. Here `solve_steady` and `solve_transient` make the check, warn, and return a solution that
+  left the range as failed. Python lists the wall temperatures too. `Thresholds.domain_report`
+  lists the film temperatures instead, since that is where the properties are evaluated.
 - **A transient steps onto every saved time.** Python's solver reads the saved values off its
   interpolant, which strays inside a long implicit step: 0.5 m on a draining pool level.
   `solve_transient` passes the saved times as `tstops`, so every saved value is one the solver

@@ -12,7 +12,7 @@ Pass [`D2O`](@ref) to each component that carries coolant:
 ```@example coolant
 using STREAM
 using STREAM.Components: ChannelAndContacts, Gravity, ResistorFromKnownPoint
-using ModelingToolkit: @named
+using ModelingToolkit: @named, @mtkcompile
 
 geom = Duct(0.6, Rectangular(0.067, 0.0024); heated=0.063)
 @named ch = ChannelAndContacts(; n=10, geometry=geom, liquid=D2O)
@@ -119,39 +119,52 @@ methods as plain arithmetic, since a channel evaluates them on symbolic temperat
 ## Outside a coolant's range
 
 The property fits of a coolant hold over a range of temperatures, its
-[`Substances.validity`](@ref): 0.1 to 350 °C for `H2O` and 3.8 to 300 °C for `D2O`. Outside
-it the two-argument forms, which are what the components call, keep the value at the edge:
+[`Substances.validity`](@ref):
 
 ```@example coolant
-@assert μ(H2O, 600.0) == μ(H2O, 350.0)
-Substances.validity(H2O)
+(Substances.validity(H2O), Substances.validity(D2O))
 ```
 
-Past their range the fits bend, some of them through zero, and a steady solve that wandered
-there could settle on a state that balances only because of it. The three-argument form,
-`μ(H2O, 600.0, ATM)`, is the fit as published, at any temperature.
+Outside it the property functions still return what the fits give, which can be far from the
+liquid's: the fit for the density of `D2O` is negative at 600 °C. A solve can end there, so
+[`solve_steady`](@ref) and [`solve_transient`](@ref) check their solution before they return
+it. If a channel evaluated the coolant's properties outside the range, the solution comes
+back with the return code `Failure` and a warning that lists where. Here is a loop with its
+sink held at -5 °C:
 
-A solution with a temperature outside the range was solved with held properties there, so it
-does not describe the model at those temperatures. [`solve_steady`](@ref) and
-[`solve_transient`](@ref) return it with the return code `Failure` and a warning that names
-the temperature farthest outside, and
-[`Thresholds.domain_report`](@ref) lists every such coolant and wall temperature in the
-channels of a steady or transient solution, by channel and cell:
-
-```julia
-Thresholds.domain_report(sol, sys)   # empty when every channel temperature is inside
+```@example coolant
+@named pump = Pump(3.0e4)
+@named sink = HeatExchanger(-5.0)
+@named ch = Components.ChannelHeatFlux(; n=3, geometry=geom)
+@mtkcompile cold = assembly(
+    [inseries(pump, sink, ch, pump), pump.inlet.p ~ ATM, ch.q_left .~ 0.0, ch.q_right .~ 0.0],
+    pump, sink, ch,
+)
+sol = solve_steady(cold)
+sol.retcode
 ```
 
-A new coolant declares its range with one more method, and a coolant without one is never
-held:
+[`Thresholds.domain_report`](@ref) returns the same list, for the whole model or for one
+channel. It is empty for a solution that stayed inside:
+
+```@example coolant
+report = Thresholds.domain_report(sol, cold)
+@assert length(report) == 3
+report
+```
+
+It checks the coolant temperature in each cell and, in a `ChannelAndContacts`, the film
+temperature between the coolant and each wall. A hot wall is not listed for being hot, only
+when it takes the film out of the coolant's range.
+
+A new coolant declares its range with one more method. One without it is not checked:
 
 ```@example coolant
 Substances.validity(::LinearLiquid) = (0.0, 200.0)
-@assert ρ(LinearLiquid(), 300.0) == ρ(LinearLiquid(), 200.0)
+Substances.validity(LinearLiquid())
 ```
 
 ## Pressure
 
 Components call the two-argument forms, at atmospheric pressure. A coolant whose properties
-depend on pressure can define its own two-argument method to choose a different one. That
-method then replaces the hold at the edge of the range for that property.
+depend on pressure can define its own two-argument method to choose a different one.

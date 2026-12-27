@@ -64,8 +64,7 @@ Each property has an alias naming the same function, so `ρ === density`.
 through the same `density`, `specific_heat` and `conductivity` functions.
 
 A new coolant implements the nine [`AbstractLiquid`](@ref) methods, and declares the
-temperatures they hold over with [`validity`](@ref). A property read outside them keeps its
-value at the edge.
+temperatures they hold over with [`validity`](@ref).
 """
 module Substances
 using ModelingToolkit
