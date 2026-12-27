@@ -217,8 +217,8 @@ either its raw arguments or a [`ChannelState`](@ref).
 saved time for a transient, and applies the functions you name. [`chfr`](@ref) builds a
 CHF-ratio closure with face selection and a zero-flux guard, and [`worst_case`](@ref) finds
 the smallest margin and where and when it occurs. [`cavitation`](@ref) names the orifice
-throats that reached saturation during a run, and [`domain_report`](@ref) the channel
-temperatures outside the range their coolant's properties hold over.
+throats that reached saturation during a run, and [`domain_report`](@ref) the channel cells
+that evaluated the coolant's properties outside the range they hold over.
 
 Analysis needs a channel carrying a wall temperature, so `Channel` or `ChannelAndContacts`, not
 `ChannelHeatFlux`.
@@ -234,8 +234,6 @@ using ..STREAM: ρ, cₚ, μ, κ, Tsat
 using ..STREAM: Re, Pr, Pe
 using ..HTC: _bergles_rohsenow_dT_ONB   # the ONB superheat, private to HTC
 using ..Substances: validity, _CoolantKey
-using SymbolicIndexingInterface: all_variable_symbols
-using ModelingToolkit: unwrap
 include("thresholds/thresholds.jl")
 include("thresholds/analysis.jl")
 export bergles_rohsenow_t_onb, q_boiling_onset, q_OFI_whittle_forgan, q_OSV_saha_zuber
