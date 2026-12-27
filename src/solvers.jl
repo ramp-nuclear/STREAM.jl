@@ -167,8 +167,7 @@ interpolant between them can stray well past the tolerance: a draining pool's le
 
 A solution with a channel temperature outside its coolant's
 [`validity`](@ref STREAM.Substances.validity) at a saved time is returned with the return
-code `Failure` and a warning, as [`solve_steady`](@ref) returns one. A run that `save_idxs`
-saves only some unknowns of is not checked.
+code `Failure` and a warning, as [`solve_steady`](@ref) returns one.
 
 # Returns
 `SciMLBase.ODESolution`. Access time-dependent results via `sol[ssys.component.variable, :]`.
@@ -184,8 +183,7 @@ function solve_transient(
     prob = ODEProblem(ssys, op, tspan; warn_initialize_determined=false, init...)
     sol = solve(prob, solver; saveat=t, callback=callbacks, initializealg,
                 merge(values(kwargs), _saved_steps(prob, t, kwargs))...)
-    # an unknown `save_idxs` left out reads as its starting value
-    return isnothing(sol.saved_subsystem) ? _checked(sol, ssys) : sol
+    return _checked(sol, ssys)
 end
 
 """

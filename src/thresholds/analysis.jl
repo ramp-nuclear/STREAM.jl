@@ -373,8 +373,7 @@ was solved with properties that no longer follow its temperatures.
 [`solve_steady`](@ref STREAM.solve_steady) and
 [`solve_transient`](@ref STREAM.solve_transient) return such a solution with the return code
 `Failure`, and warn of the row farthest outside. Only channels are read: a tank, a heat
-exchanger or a resistor reads held properties too, and is not reported. A transient that
-`save_idxs` saved only some unknowns of gives rows that cannot be relied on.
+exchanger or a resistor reads held properties too, and is not reported.
 
 # Arguments
 - `sol`: a steady (`NonlinearSolution`) or transient (`ODESolution`) solution

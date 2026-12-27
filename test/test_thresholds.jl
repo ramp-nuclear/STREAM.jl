@@ -570,16 +570,6 @@ end
         stopped = solve_transient(hot, steady, times; maxiters=1)
         @test stopped.retcode == ReturnCode.MaxIters
     end
-
-    @testset "with `save_idxs=nothing` every unknown is saved, and the run is checked" begin
-        run = solve_transient(hot, steady, times; save_idxs=nothing)
-        @test run.retcode == ReturnCode.Failure
-    end
-
-    @testset "a run that saves only some unknowns is not checked" begin
-        part = solve_transient(hot, steady, times; save_idxs=[1])
-        @test part.retcode == ReturnCode.Success
-    end
 end
 
 @testset "domain_report passes over $what" for (what, kwargs) in (
