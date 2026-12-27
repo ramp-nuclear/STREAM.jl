@@ -1,14 +1,15 @@
 # Ask a transient the questions of a study
 
-A transient solution is a study of its time. [`collapse`](@ref STREAM.Studies.collapse),
-[`profile`](@ref STREAM.Studies.profile), [`field`](@ref STREAM.Studies.field) and
-[`required`](@ref STREAM.Studies.required) take it as they take a
+A transient solution contains the results over some time range.
+[`collapse`](@ref STREAM.Studies.collapse), [`profile`](@ref STREAM.Studies.profile),
+[`field`](@ref STREAM.Studies.field) and [`required`](@ref STREAM.Studies.required) take it as
+they take a
 [`sweep`](@ref STREAM.Studies.sweep), with `:time` as the parameter. A sweep can also solve a
 transient in each of its cases, as [the sections on sweeps](@ref sweep-transients) do. The example
 is the plate of
 [A parameter study](../tutorials/10_parameter_study.md) with fewer cells, in a loop with a
-flywheel. Its reactor trips when the flow falls below 0.4 kg/s, and the rods start to move 0.3 s
-after that signal:
+flywheel. Its reactor trips when the flow falls below 0.4 kg/s, and the shutdown rods start to
+move 0.3 s after that signal:
 
 ```@example transients
 using STREAM
