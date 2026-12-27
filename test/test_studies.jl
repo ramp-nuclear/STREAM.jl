@@ -582,9 +582,11 @@ end
     @test occursin(reason, sprint(show, MIME"text/plain"(), answer))
 end
 
-@testset "an answer at the cases that have a result gives no reason" begin
-    @test !occursin("no result", sprint(show, MIME"text/plain"(),
-                                        profile(PATCHY, :y; at=:a => 2)))
+@testset "an answer prints only the holes among the cases it was asked for" begin
+    # The one hole of the sweep is at a = 1.
+    @test occursin("no result at a = 1", sprint(show, MIME"text/plain"(), profile(PATCHY, :y)))
+    @test sprint(show, MIME"text/plain"(), profile(PATCHY, :y; at=:a => 2)) ==
+          "Profile of y at a = 2: 6 rows"
 end
 
 @testset "a variable of a steady sweep is taken over a swept parameter, in its order" begin
