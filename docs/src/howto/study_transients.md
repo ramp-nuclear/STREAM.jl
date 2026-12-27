@@ -183,10 +183,15 @@ trips = table(collapse(study, :t_trip => identity; versus=power, at=:time => 0.0
 `machine.t_state` is the time of the trip only when there was one: it reads 0.0 for a run that
 never trips.
 
-The runs trip at different times, and the study has only the `times` every run was asked for. What
-a run saves at its own trip is not in it, so save often enough to see a peak there. At one of the
-`times` that an event falls on, the case is the state after the event. A run that stops early has
-no result at the times after it.
+!!! warning "The state at a trip is not a point of the study"
+    A study of several runs holds one set of `times`, the same for every run. Each run trips at a
+    time of its own, where the other runs saved nothing, so the states saved at the trip are left
+    out and a peak there can be missed. Make `times` fine enough to see it. `output` is given the
+    whole run, those states included, so a peak computed there counts them:
+    `output=sol -> (; peak=maximum(maximum, sol[wall]))`.
+
+At one of the `times` that an event falls on, the case is the state after the event. A run that
+stops early has no result at the times after it.
 
 With `uncertainties`, as in [Judge a study on its uncertainty](study_uncertainty.md), the outputs
 carry a band at every time. That needs a run without callbacks, since the time of a trip has no
@@ -194,6 +199,14 @@ derivative to carry it. Unlike a run without uncertainties, one that fails midwa
 result at any time.
 
 ## Find the power a transient allows
+
+!!! warning "No uncertainty band on a run with callbacks"
+    `sweep` refuses `uncertainties` together with `callbacks` or `machines`, so a run that can trip
+    has no band. The band is computed from derivatives, and those do not follow a trip whose time
+    moves with the inputs. Point kinetics alone is fine, as when the reactivity is a function of
+    time. For a run that trips, sample it as
+    [Propagate input uncertainties](uncertainty.md) does with
+    [`monte_carlo`](@ref STREAM.UQ.monte_carlo).
 
 `over=:time`, with no reducer, takes each quantity at its worst for the limit it has: the highest
 wall temperature and the lowest OSV ratio. `required` then gives the power at which the worst
