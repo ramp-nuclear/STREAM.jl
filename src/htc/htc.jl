@@ -16,7 +16,8 @@ Shipped models: [`FromNusselt`](@ref) and the named correlations built on it
 [`SubcooledBoiling`](@ref) to add partial boiling on top of any of them.
 
 To add your own, either subtype this and define the call, or wrap a closure in
-[`FromFunction`](@ref).
+[`FromFunction`](@ref). A subtype also says where it reads the coolant's properties, with a
+method of [`property_temperature`](@ref). One that doesn't is taken to read them at the film.
 """
 abstract type AbstractHTC end
 
@@ -25,6 +26,10 @@ abstract type AbstractHTC end
 
 Lift a callable `f(T_wall, T_bulk, ṁ, liquid, duct) -> h` into an [`AbstractHTC`](@ref), for a
 correlation not worth its own type.
+
+`f` is taken to read the coolant's properties at the bulk temperature, if it reads any. A
+correlation that reads them elsewhere needs its own type, with a method of
+[`property_temperature`](@ref).
 
 # Examples
 A named function prints as its name, and an anonymous one as "a correlation":
@@ -72,25 +77,37 @@ natural branches this way.
 struct AtBulk <: PropertyBasis end
 
 """
+    property_temperature(htc::AbstractHTC, T_wall, T_bulk) -> °C
     property_temperature(basis::PropertyBasis, T_wall, T_bulk) -> °C
 
-The temperature a model with this [`PropertyBasis`](@ref) reads the coolant's properties at.
+The temperature a heat transfer model, or a [`PropertyBasis`](@ref), reads the coolant's
+properties at.
+
+A [`ChannelAndContacts`](@ref STREAM.Components.ChannelAndContacts) reports it for each face,
+and [`Thresholds.temp_validity_report`](@ref STREAM.Thresholds.temp_validity_report) checks it
+against the coolant's range. A new model defines a method. One without it gets the film
+temperature.
 
 # Arguments
-- `basis`: [`AtFilm`](@ref) or [`AtBulk`](@ref)
+- `htc` or `basis`: the model, or [`AtFilm`](@ref) or [`AtBulk`](@ref)
 - `T_wall`, `T_bulk`: the wall and bulk temperatures [°C]
 
 # Returns
-The film temperature for `AtFilm`, the bulk temperature for `AtBulk`.
+The temperature [°C]. A model that reads at both the film and the bulk gives the film.
 
 # Examples
 ```jldoctest
-julia> HTC.property_temperature(HTC.AtFilm(), 90.0, 40.0)
+julia> HTC.property_temperature(HTC.DittusBoelter(), 90.0, 40.0)
 65.0
+
+julia> HTC.property_temperature(HTC.FullyDevelopedLaminar(), 90.0, 40.0)
+40.0
 ```
 """
 property_temperature(::AtFilm, T_wall, T_bulk) = film_temperature(T_wall, T_bulk)
 property_temperature(::AtBulk, T_wall, T_bulk) = T_bulk
+property_temperature(::AbstractHTC, T_wall, T_bulk) = film_temperature(T_wall, T_bulk)
+property_temperature(::FromFunction, T_wall, T_bulk) = T_bulk
 
 """
     FromNusselt(nusselt; basis=AtFilm()) <: AbstractHTC
@@ -117,6 +134,9 @@ function (htc::FromNusselt)(T_wall, T_bulk, ṁ, liquid, duct)
     Nu = htc.nusselt(Re(liquid, T_prop, ṁ, duct), Pr(liquid, T_prop), T_wall, T_bulk, duct)
     return Nu * κ(liquid, T_prop) / hydraulic_diameter(duct)
 end
+
+property_temperature(htc::FromNusselt, T_wall, T_bulk) =
+    property_temperature(htc.basis, T_wall, T_bulk)
 
 """
     DittusBoelter(; basis=AtFilm()) -> FromNusselt
@@ -197,6 +217,9 @@ function (htc::Elenbaas)(T_wall, T_bulk, ṁ, liquid, duct::Duct{<:Rectangular})
     return Nu * κ(liquid, T_prop) / gap
 end
 
+property_temperature(htc::Elenbaas, T_wall, T_bulk) =
+    property_temperature(htc.basis, T_wall, T_bulk)
+
 """
     _with_basis(model, basis) -> AbstractHTC
 
@@ -226,7 +249,8 @@ film temperature, with the duct's hydraulic diameter as the length.
 
 Each branch reads its coolant properties at one fixed temperature, whatever basis its model
 was built with: laminar and natural convection at the bulk, turbulent at the film. A model
-with no property basis of its own is used as given.
+with no property basis of its own is used as given. Its [`property_temperature`](@ref) is the
+film's in every regime, since every branch is evaluated whatever the flow.
 
 # Arguments
 - `laminar`, `turbulent`: the two forced-convection models
@@ -283,10 +307,15 @@ function (htc::RegimeDependent)(T_wall, T_bulk, ṁ, liquid, duct)
     )
 end
 
+property_temperature(::RegimeDependent, T_wall, T_bulk) = film_temperature(T_wall, T_bulk)
+
 """
     Maximal(models...) <: AbstractHTC
 
 The largest `h` of several models, for a wall cooled by whichever mechanism happens to win.
+
+All of them are evaluated, so its [`property_temperature`](@ref) is the one farthest from the
+bulk among theirs.
 
 # Examples
 Forced convection or natural convection, whichever is larger:
@@ -305,6 +334,11 @@ function (htc::Maximal)(T_wall, T_bulk, ṁ, liquid, duct)
     return reduce(max, (m(T_wall, T_bulk, ṁ, liquid, duct) for m in htc.models))
 end
 
+function property_temperature(htc::Maximal, T_wall, T_bulk)
+    farther(a, b) = ifelse(abs(a - T_bulk) > abs(b - T_bulk), a, b)
+    return mapreduce(m -> property_temperature(m, T_wall, T_bulk), farther, htc.models)
+end
+
 """
     SubcooledBoiling(single_phase, q_scb) <: AbstractHTC
 
@@ -314,6 +348,9 @@ factor at or above it.
 
 Needs the local pressure, which the channel supplies, so this model is called with the
 extra-argument form `(T_wall, T_bulk, ṁ, liquid, duct, P)`.
+
+Its [`property_temperature`](@ref) is that of `single_phase`. The boiling factor also reads the
+coolant's properties at saturation, which `property_temperature` does not include.
 
 # Arguments
 - `single_phase`: the underlying [`AbstractHTC`](@ref)
@@ -349,6 +386,9 @@ function (htc::SubcooledBoiling)(T_wall, T_bulk, ṁ, liquid, duct, P)
     h_spl = htc.single_phase(T_wall, T_bulk, ṁ, liquid, duct)
     return _scb_corrected(h_spl, htc.q_scb, T_wall, T_bulk, ṁ, liquid, duct, P)
 end
+
+property_temperature(htc::SubcooledBoiling, T_wall, T_bulk) =
+    property_temperature(htc.single_phase, T_wall, T_bulk)
 
 # Models that do not care about pressure ignore the extra argument, so a channel can always
 # pass it and let the model decide.

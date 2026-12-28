@@ -153,9 +153,12 @@ report = Thresholds.temp_validity_report(sol, cold)
 report
 ```
 
-It checks the coolant temperature in each cell and, in a `ChannelAndContacts`, the film
-temperature between the coolant and each wall. A hot wall is not listed for being hot, only
-when it takes the film out of the coolant's range.
+It checks the coolant temperature in each cell and, in a `ChannelAndContacts`, the
+temperature at which the heat transfer model of each face reads the properties, its
+[`HTC.property_temperature`](@ref). For [`HTC.DittusBoelter`](@ref), the default, that is the
+film temperature, midway between the wall and the coolant, so a hot wall is listed only when it
+takes the film out of the range. A model that reads the properties at the bulk temperature
+gives no row for a hot wall.
 
 A new coolant declares its range with one more method. One without it is not checked:
 

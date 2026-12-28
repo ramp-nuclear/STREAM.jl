@@ -9,6 +9,28 @@ using STREAM.Components: Channel  # explicit: Base.Channel also exists
 using ModelingToolkit
 using ModelingToolkit: t_nounits as t
 using OrdinaryDiffEq: ReturnCode
+using OrdinaryDiffEq: Rodas5P
+using SteadyStateDiffEq: DynamicSS
+
+"""
+    hot_wall_loop(htc) -> System
+
+A pumped loop at 40 °C through a pipe (`ch`) whose heat transfer model is `htc`, heated by a wall
+(`wall`) held at 400 °C, compiled.
+"""
+function hot_wall_loop(htc)
+    @named pump = Pump(3.0e4)
+    @named bc = HeatExchanger(40.0)
+    @named ch = ChannelAndContacts(; n=4, geometry=Duct(0.6, Circular(0.01)), htc)
+    @named wall = ConstantTemperature(400.0; n=4)
+    conns = [
+        inseries(pump, bc, ch, pump),
+        pump.inlet.p ~ 1.0e5,
+        Connect.faces((wall, :thermal) => (ch, :thermal_outer)),
+    ]
+    @mtkcompile ssys = assembly(conns, pump, bc, ch, wall)
+    return ssys
+end
 
 @testset "Threshold Analysis" begin
 
@@ -538,25 +560,26 @@ end
         @test all(row -> row.validity == Substances.validity(H2O), rows)
     end
 
-    @testset "a hot wall is listed only when it takes the film out of range" begin
-        @named pump = Pump(3.0e4)
-        @named bc = HeatExchanger(40.0)
-        @named ch = ChannelAndContacts(; n=4, geometry=Duct(0.6, Circular(0.01)))
-        @named wall = ConstantTemperature(400.0; n=4)
-        conns = [
-            inseries(pump, bc, ch, pump),
-            pump.inlet.p ~ 1.0e5,
-            Connect.faces((wall, :thermal) => (ch, :thermal_outer)),
-        ]
-        @mtkcompile ssys = assembly(conns, pump, bc, ch, wall)
+    @testset "a hot wall is listed when it takes the film a model reads at out of range" begin
+        ssys = hot_wall_loop(HTC.DittusBoelter())
         sol = solve_steady(ssys)
         @test sol.retcode == ReturnCode.Success
         @test isempty(temp_validity_report(sol, ssys))
 
-        hotter = solve_steady(ssys, [ssys.wall.T_bc => 800.0])
+        hotter = solve_steady(ssys, [ssys.wall.T_bc => 750.0]; solver=DynamicSS(Rodas5P()))
         rows = temp_validity_report(hotter, ssys)
-        @test getproperty.(rows, :variable) == fill(:T_film_outer, 4)
-        @test getproperty.(rows, :value) ≈ hotter[ssys.ch.T_film_outer]
+        @test hotter.retcode == ReturnCode.Failure
+        @test getproperty.(rows, :variable) == fill(:T_property_outer, 4)
+        @test getproperty.(rows, :value) ≈ hotter[ssys.ch.T_property_outer]
+    end
+
+    @testset "a hot wall is not listed for $htc, which reads at the bulk" for htc in (
+        HTC.FromFunction((args...) -> 5000.0), HTC.DittusBoelter(; basis=HTC.AtBulk()),
+    )
+        ssys = hot_wall_loop(htc)
+        sol = solve_steady(ssys, [ssys.wall.T_bc => 750.0]; solver=DynamicSS(Rodas5P()))
+        @test sol.retcode == ReturnCode.Success
+        @test isempty(temp_validity_report(sol, ssys))
     end
 
     @testset "a transient gives the first saved time outside" begin

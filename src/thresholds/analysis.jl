@@ -323,9 +323,12 @@ The temperatures outside the coolant's [`validity`](@ref STREAM.Substances.valid
 a solution evaluated the coolant's properties, in every channel cell.
 
 Each channel evaluates them at its coolant temperature `T`. A `ChannelAndContacts` also
-evaluates them at the film temperature of each face, such as `T_film_left`, midway between the
-wall and the coolant. The wall temperature itself is not checked, though a friction model with
-a heated-wall correction reads the viscosity at it.
+evaluates them where the heat transfer model of each face reads them, `T_property_left` and so
+on, which is often the film temperature, midway between the wall and the coolant.
+
+The wall temperature itself is not checked, though a friction model with a heated-wall
+correction reads the viscosity at it. Neither is the saturation temperature, at which
+[`HTC.SubcooledBoiling`](@ref STREAM.HTC.SubcooledBoiling) reads the coolant.
 
 Only channels are checked, since other components do not record their coolant.
 
@@ -338,8 +341,8 @@ warn of every row, and return the solution with the return code `Failure`.
 
 # Returns
 One `(site, variable, cell, time, value, validity)` per cell and variable that left the range:
-the channel's name, prefixed by the assemblies it sits in, the variable (`:T` or a film
-temperature), the cell, the first saved time it was outside (`nothing` for a steady solution),
+the channel's name, prefixed by the assemblies it sits in, the variable (`:T`, or
+`:T_property_left` and so on), the cell, the first saved time it was outside (`nothing` for a steady solution),
 its value then [°C], and the range. A value that is not a number counts as outside. An empty
 vector means that none left the range, or that no channel's coolant declares one.
 """
@@ -370,11 +373,12 @@ end
     _property_temperatures(channel) -> Vector{Symbol}
 
 The variables of `channel` that hold the temperatures it evaluates the coolant's properties
-at: its coolant temperature, and the film temperature of each face if it has them.
+at: its coolant temperature, and where the heat transfer model of each face reads them, if it
+has one.
 """
 function _property_temperatures(channel)
-    films = [Symbol(:T_film_, face) for face in keys(duct(channel).heated)]
-    return [:T; filter(film -> hasproperty(channel, film), films)]
+    at_faces = [Symbol(:T_property_, face) for face in keys(duct(channel).heated)]
+    return [:T; filter(name -> hasproperty(channel, name), at_faces)]
 end
 
 """

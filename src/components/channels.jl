@@ -530,9 +530,11 @@ heated width.
   STREAM.Substances.coolant). It drives the energy balance,
   friction, the HTC model, and the dimensionless observables.
 
-# Film temperature
-`T_film_<face>(t)[1:n]`, such as `T_film_left`, is the mean of a face's wall temperature and
-the coolant's [°C]. A turbulent `htc` model reads the coolant's properties at it.
+# Property temperature
+`T_property_<face>(t)[1:n]`, such as `T_property_left`, is the temperature [°C] at which the
+`htc` model reads the coolant's properties on that face, its [`HTC.property_temperature`](@ref).
+The reported `Nu_<face>` reads the conductivity at the film temperature whatever the model,
+and no equation of the model depends on it.
 
 # Ports
 - `inlet`, `outlet` -- `FlowPort`
@@ -559,7 +561,7 @@ the coolant's [°C]. A turbulent `htc` model reads the coolant's properties at i
     # evaluated at T_film makes h_tc a tearing variable whose init guess-map is
     # self-referential without a numeric seed (MTK "Cyclic guesses").
     h_tc = _per_face(:h_tc_, faces, n; default=5000.0)
-    T_film = _per_face(:T_film_, faces, n)
+    T_property = _per_face(:T_property_, faces, n)
     Nu_face = _per_face(:Nu_, faces, n)
     Gr_over_Re2 = _per_face(:Gr_over_Re2_, faces, n)
     velocity = scalarize(only(@variables velocity(t)[1:n]))
@@ -584,7 +586,7 @@ the coolant's [°C]. A turbulent `htc` model reads the coolant's properties at i
         # may not have: Nu = h·Dh/κ at the film temperature.
         Nu_face[f] .~ Nu.(h_tc[f], Dh, κ.(liquid, film_temperature.(wall_T[f], T))),
         vars.T_wall[f] .~ wall_T[f],
-        T_film[f] .~ film_temperature.(wall_T[f], T),
+        T_property[f] .~ property_temperature.(Ref(htc), wall_T[f], T),
         Gr_over_Re2[f] .~ Gr.(liquid, T, wall_T[f], Dh, g) ./ Re_bulk .^ 2,
     )
     variant_eqs = _flat(map(face_eqs, faces))
@@ -597,8 +599,8 @@ the coolant's [°C]. A turbulent `htc` model reads the coolant's properties at i
     return _channel_system(;
         name, n, geometry, g, darcy, liquid, vars, inlet, outlet, q_face,
         T_wall=_mean_wall(wall_T),
-        extra_vars=(values(h_tc)..., values(T_film)..., values(Nu_face)..., velocity,
-                    values(Gr_over_Re2)..., Q_wall_total),
+        extra_vars=(values(h_tc)..., values(T_property)..., values(Nu_face)...,
+                    velocity, values(Gr_over_Re2)..., Q_wall_total),
         extra_eqs=variant_eqs, extra_obs=variant_obs,
         extra_ports=Iterators.flatten(values(ports)),
     )

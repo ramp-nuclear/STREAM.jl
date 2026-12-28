@@ -35,6 +35,22 @@ const GEOM_MTR = Duct(0.6, Rectangular(0.07, 0.00127))
               HTC.DittusBoelter(; basis=HTC.AtBulk())(50.0, 50.0, ṁ, H2O, GEOM_MTR)
     end
 
+    @testset "every model says where it reads the coolant's properties" begin
+        at(htc) = HTC.property_temperature(htc, T_wall, T_bulk)
+        film, bulk = HTC.DittusBoelter(), HTC.DittusBoelter(; basis=HTC.AtBulk())
+        closure = HTC.FromFunction((args...) -> 5000.0)
+        @test at.((film, HTC.Elenbaas())) == (65.0, 65.0)
+        @test at.((bulk, HTC.Elenbaas(; basis=HTC.AtBulk()), closure)) == (40.0, 40.0, 40.0)
+        @test at(HTC.RegimeDependent(; laminar=bulk, turbulent=film)) == 65.0
+        @test at(HTC.Maximal(bulk, film, closure)) == 65.0
+        @test at(HTC.Maximal(bulk, closure)) == 40.0
+        @test at(HTC.SubcooledBoiling(film, HTC.regime_dependent_q_scb())) == 65.0
+        @test at(HTC.SubcooledBoiling(bulk, HTC.regime_dependent_q_scb())) == 40.0
+
+        struct SilentHTC <: HTC.AbstractHTC end
+        @test at(SilentHTC()) == 65.0
+    end
+
     @testset "HTC.FromNusselt closes any correlation" begin
         # A bare (Re, Pr) correlation works: the trailing temperatures are absorbed.
         @test HTC.FromNusselt(HTC.constant_Nusselt(; Nu=10.0))(T_wall, T_bulk, ṁ, H2O, GEOM_MTR) ≈
