@@ -11,10 +11,10 @@ order of `x`:
 - `x`, `y`: the points. `y` is `NaN` where there is no point: a case with no result, or a row
   of a `Required` with no one `value`, since its limit is met nowhere in the solved range or
   more than once
-- `failed`: for each point, whether it is missing because its case gave no result. The
-  `bridge` layer crosses only those
-- `lower`, `upper`, `inner_lower`, `inner_upper`: the edges of the uncertainty band at each
-  point and of its systematic part, when the rows have them
+- `failed`: for each point, whether it is missing because its case gave no result. A dotted
+  line, the bridge, is drawn across those alone
+- `lower`, `upper`: the edges at each point of the band, the range the uncertainty gives the
+  value, when the rows have them. `inner_lower`, `inner_upper`: those of its systematic part
 - `color`, `linestyle`, `marker`: what it is drawn with
 - `quantity`: the column of its quantity, and `rows`, the rows it was made from
 
@@ -37,10 +37,17 @@ end
 """
     _draw!(ax, answer, rows, col, look; color, linestyle, marker) -> DrawnLines
 
-Draw a figure of lines into an axis: behind, the uncertainty band of each line (the `band`
-layer), then a dotted line across each case with no result (the `bridge` layer), then the lines
-themselves (the `lines` layer), each where the look shows it. `color`, `linestyle` and `marker`
-choose what tells the lines apart, as [`_distinctions`](@ref) says.
+Draw `rows` of an answer into an axis as lines, from back to front:
+
+- the band, a tint around each line that covers the uncertainty of its values
+- the bridge, a dotted line over each gap that cases with no result leave in a line
+- the lines themselves
+
+Each is a layer, which the [`Look`](@ref STREAM.Studies.Look) shows or leaves out. `color`,
+`linestyle` and `marker` choose what tells the lines apart, as [`_distinctions`](@ref) says.
+
+Two kinds of answer are not lines and are drawn in `surfaces.jl`: a map, the filled contours of
+a value over two parameters, and a field, the cells of a solid colored by their values.
 """
 function _draw!(ax, a, rows, col, look; color, linestyle, marker)
     distinctions = _distinctions(a, col, look; color, linestyle, marker)
@@ -68,7 +75,8 @@ _x_column(a::Required) = _column(_versus(a))
     _isbinding(answer) -> Bool
 
 Whether the rows are those [`binding`](@ref STREAM.Studies.binding) keeps, one quantity per
-case. They are one line, whose points are colored by the quantity that binds there.
+case: the one that binds, whose limit is met first. They are one line, with each point colored
+by its quantity.
 """
 _isbinding(_) = false
 _isbinding(a::Required) = length(a.quantities) > 1 && allunique(_case_columns.(a.rows))
@@ -227,7 +235,7 @@ end
 
 What a line is drawn with where no [`Distinction`](@ref) says otherwise. A `Required`, and a
 `Profile` that is `alone` in its figure, mark every point. The line of a `binding` answer is
-in the look's `ink`, since its points take the color of what binds.
+in the look's `ink`, since its points take the colors of their quantities.
 """
 function _default_style(a, look, alone)
     marked = a isa Required || a isa Profile && alone

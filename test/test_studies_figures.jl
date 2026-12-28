@@ -35,9 +35,6 @@ else
     const DRY = given_sweep((p, f) -> p / (4500 * f) > 25 ? "too hot" : plate(p, f), POWERS,
                             FLOWS; limits=LIMITS, labels=LABELS)
 
-    # The case at 30 kW and 0.2 kg/s alone, as a sweep with nothing swept.
-    const ONE = given_sweep(() -> plate(3.0e4, 0.2); limits=LIMITS, labels=LABELS)
-
     # The lower powers at the lower flow, merged with the higher powers at the higher flow,
     # so that half the cases are in neither sweep.
     const MERGED = merge(given_sweep(plate, :power => [1.0e4, 2.0e4], :flow => [0.2];
@@ -121,43 +118,6 @@ else
                                           (; quantity=:T, cell=2, value=70.0)],
                         Any[:T], Pair[], NamedTuple[], [square(0, 0), square(1, 0)],
                         (Label("Across"), Label("Along")))
-
-    # One answer of every kind.
-    const EVERY = (
-        ("profile", profile(GIVEN, :wall; at=[:flow => 0.3])),
-        ("profile of one case", profile(ONE, :wall)),
-        ("curve", BY_POWER),
-        ("map", MAP),
-        ("map with holes", collapse(DRY, :rise; versus=(:power, :flow))),
-        ("map of two sweeps merged", collapse(MERGED, :rise; versus=(:power, :flow))),
-        ("required answer", ALLOWED),
-        ("binding answer", binding(ALLOWED)),
-        ("field", CELLS),
-        ("curve taken over a parameter",
-         collapse(GIVEN, :rise; versus=:power, over=:flow => maximum)),
-        ("map of runs that stopped early", collapse(RUNS, :wall; versus=(:time, :power))),
-    )
-
-    # These two check only that the figure is made and rendered without an error. What it
-    # shows is checked layer by layer below.
-    @testset "the figure of a $name, with its shading, renders" for (name, answer) in EVERY
-        @test Makie.colorbuffer(Makie.plot(answer; shade=true)) isa AbstractMatrix
-    end
-
-    @testset "the figure of a sweep declared with no limits and no labels renders" begin
-        bare = given_sweep(() -> plate(3.0e4, 0.2))
-        @test Makie.colorbuffer(Makie.plot(profile(bare, :wall))) isa AbstractMatrix
-    end
-
-    # Only the shade layer fills with a hatched pattern, so a pattern in the axis is the
-    # shading. Every cell of the merged map has a case with no result at a corner, so it has
-    # nothing to shade.
-    @testset "shade=true adds a hatched fill to the figure of a $name" for (name, answer) in
-        filter(e -> first(e) != "map of two sweeps merged", EVERY)
-        ax = axis_of(Makie.plot(answer; shade=true))
-        fills = filter(p -> p isa Union{Makie.Poly,Makie.Band}, ax.scene.plots)
-        @test any(p -> p.color[] isa Makie.AbstractPattern, fills)
-    end
 
     @testset "an answer with nothing to draw is an error that says so" begin
         nothing_solved = given_sweep((_, _) -> "left out", POWERS, FLOWS; limits=LIMITS)
@@ -440,6 +400,18 @@ else
         @test axis_of(Makie.plot(BY_POWER)).ylabel[] == "max Coolant rise [K]"
     end
 
+    # A sweep declared with no limits and no labels.
+    bare = collapse(given_sweep(plate, POWERS, FLOWS), :rise => last; versus=:power)
+
+    @testset "an axis with no label declared is named by its parameter or quantity" begin
+        ax = axis_of(Makie.plot(bare))
+        @test (ax.xlabel[], ax.ylabel[]) == ("power", "last rise")
+    end
+
+    @testset "a quantity with no limit declared gets no limit line" begin
+        @test count_of(Makie.HLines, axis_of(Makie.plot(bare))) == 0
+    end
+
     # A wall temperature in `n` cells, at two powers.
     function cells_of(n; kwargs...)
         study = given_sweep(p -> (; wall=p .* (1:n)), :power => [1.0, 2.0])
@@ -664,6 +636,45 @@ else
          collapse(GIVEN, :wall => argmax => Label("Hottest cell"); versus=:power)),
     )
         @test_throws "nothing drawn has a limit" Makie.plot(answer; shade=true)
+    end
+
+    ishatched(p) = p isa Union{Makie.Poly,Makie.Band} && p.color[] isa Makie.AbstractPattern
+    hatched(answer; kwargs...) =
+        filter(ishatched, axis_of(laid_out(Makie.plot(answer; kwargs...))).scene.plots)
+
+    # Whether a filled plot, or the shape it fills, covers a point of the axis.
+    covers(fill::Makie.Poly, point) = covers(fill[1][], point)
+    covers(fill::Makie.Band, point) =
+        covers(Makie.Polygon([fill[1][]; reverse(fill[2][])]), point)
+    covers(shapes::Vector, point) = any(shape -> covers(shape, point), shapes)
+    covers(shape, point) = any(triangle -> Makie.Point2f(point) in triangle,
+                               Makie.GeometryBasics.triangle_mesh(shape))
+
+    # A point on each side of the limit, in the units of the axes. Powers are in kW.
+    for (name, answer, unsafe, safe) in (
+        ("profile", profile(GIVEN, :wall; at=[:flow => 0.3]), (2.5, 95), (2.5, 85)),
+        ("curve", BY_POWER, (25, 21), (25, 19)),
+        ("map", MAP, (35, 0.25), (15, 0.25)),
+        ("map with holes", collapse(DRY, :rise; versus=(:power, :flow)), (19.5, 0.205),
+         (12, 0.25)),
+        ("required answer", ALLOWED, (0.25, 19.5), (0.25, 18.5)),
+        ("binding answer", binding(ALLOWED), (0.25, 19.5), (0.25, 18.5)),
+        ("field", CELLS, (1.5, 0.5), (0.5, 0.5)),
+    )
+        @testset "shade=true hatches the unsafe side of a $name and not the safe side" begin
+            fills = hatched(answer; shade=true)
+            @test any(fill -> covers(fill, unsafe), fills)
+            @test !any(fill -> covers(fill, safe), fills)
+        end
+
+        @testset "nothing is hatched on a $name without shade=true" begin
+            @test isempty(hatched(answer))
+        end
+    end
+
+    # Every cell of the merged map has a case with no result at a corner.
+    @testset "nothing is hatched on a map with no cell solved at all its corners" begin
+        @test isempty(hatched(collapse(MERGED, :rise; versus=(:power, :flow)); shade=true))
     end
 
     @testset "the shading of a limit is on its unsafe side" for (limit, edges) in (
@@ -1018,6 +1029,21 @@ else
         drawn = draw(map_of([1.0 1.0; 2.0 2.0]; limit))
         limit!(new_axis(), drawn)
         @test occursin(met, only(legend_texts(drawn)))
+    end
+
+    @testset "the limit of a map is drawn as the contour at its value" begin
+        ax = axis_of(Makie.plot(MAP))
+        @test only(plots_of(Makie.Contour, ax)).levels[] == [20]
+    end
+
+    @testset "a field colors each cell by its value" begin
+        @test draw(CELLS).body.color[] == [50, 70]
+    end
+
+    @testset "the limit of a field is the outline of the cells past it" begin
+        ax = new_axis()
+        outline = only(added!(limit!, ax, Makie.plot!(ax, CELLS)))
+        @test Set(outline[1][]) == Set(Makie.Point2f.(square(1, 0)))
     end
 
     @testset "the boundary of one cell is its outline" begin
