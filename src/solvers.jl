@@ -31,14 +31,14 @@ An operating point is ModelingToolkit's single map over both unknowns and parame
 - `abstol`: absolute tolerance (default 1e-8)
 - `reltol`: relative tolerance (default 1e-6)
 
+# Returns
+A steady-state solution. Index it with the variables of `ssys`, `sol[ssys.component.variable]`,
+and start a transient from it with `solve_transient(ssys, sol, times)`.
+
 A solution that evaluated the coolant's properties outside their
 [`validity`](@ref STREAM.Substances.validity) in a channel is returned with the return code
 `Failure`, and a warning lists where, as
 [`Thresholds.temp_validity_report`](@ref STREAM.Thresholds.temp_validity_report) does.
-
-# Returns
-A steady-state solution. Index it with the variables of `ssys`, `sol[ssys.component.variable]`,
-and start a transient from it with `solve_transient(ssys, sol, times)`.
 """
 function solve_steady(ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, reltol=1e-6)
     steady = ModelingToolkit.NonlinearSystem(ssys; bind_iv=false)
@@ -166,12 +166,13 @@ than an interpolation inside a step. A smooth run takes long steps, and values r
 interpolant between them can stray well past the tolerance: a draining pool's level was off by
 0.5 m that way. `tstops` passed by the caller are kept alongside.
 
-A solution that evaluated the coolant's properties outside their
-[`validity`](@ref STREAM.Substances.validity) at a saved time is returned with the return code
-`Failure` and a warning, as [`solve_steady`](@ref) returns one.
-
 # Returns
 `SciMLBase.ODESolution`. Access time-dependent results via `sol[ssys.component.variable, :]`.
+
+A solution that evaluated the coolant's properties outside their
+[`validity`](@ref STREAM.Substances.validity) at a saved time is returned with the return code
+`Failure` and a warning, as [`solve_steady`](@ref) returns one. A run that a callback ended on
+purpose outside the range also comes back as `Failure`, not `Terminated`.
 """
 function solve_transient(
     ssys, op, t; solver=Rodas5P(), callbacks=nothing,

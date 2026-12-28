@@ -505,7 +505,7 @@ end
         P0 = 1.0
         t_step = 0.5
         delta_rho = 0.003   # 0.003 > beta/2; strong enough for visible prompt rise
-        alpha = -1e-3       # keeps the film below 100 °C, inside the coolant's validity
+        alpha = -1e-3       # keeps the temperatures inside the coolant's validity
 
         # ReactivityController.input_reactivity has signature (state, t_state, t) -> Float64.
         step_fn = (state, t_state, t) -> (t >= t_step ? delta_rho : 0.0)

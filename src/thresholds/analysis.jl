@@ -326,9 +326,10 @@ Each channel evaluates them at its coolant temperature `T`. A `ChannelAndContact
 evaluates them where the heat transfer model of each face reads them, `T_property_left` and so
 on, which is often the film temperature, midway between the wall and the coolant.
 
-The wall temperature itself is not checked, though a friction model with a heated-wall
-correction reads the viscosity at it. Neither is the saturation temperature, at which
-[`HTC.SubcooledBoiling`](@ref STREAM.HTC.SubcooledBoiling) reads the coolant.
+Three temperatures a channel reads properties at are not checked. The first cell reads `cₚ` at
+the temperature of the coolant entering the channel. A friction model with a heated-wall
+correction reads the viscosity at the wall. [`HTC.SubcooledBoiling`](@ref
+STREAM.HTC.SubcooledBoiling) reads the coolant at saturation.
 
 Only channels are checked, since other components do not record their coolant.
 
