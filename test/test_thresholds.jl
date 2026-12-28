@@ -544,7 +544,7 @@ end
     @test occursin("chf", err.msg)
 end
 
-@testset "temp_validity_report lists where coolant properties were evaluated out of range" begin
+@testset "temp_validity_report lists the coolant and film temperatures out of range" begin
     loop = build_loop(; n=5)
     @test isempty(temp_validity_report(solve_steady(loop), loop))
 
@@ -561,26 +561,23 @@ end
         @test all(row -> row.validity == Substances.validity(H2O), rows)
     end
 
-    @testset "a hot wall is listed when it takes the film a model reads at out of range" begin
+    @testset "a hot wall whose film stays inside the range gives no row" begin
         ssys = hot_wall_loop(HTC.DittusBoelter())
         sol = solve_steady(ssys)
         @test sol.retcode == ReturnCode.Success
         @test isempty(temp_validity_report(sol, ssys))
-
-        hotter = solve_steady(ssys, [ssys.wall.T_bc => 750.0]; solver=DynamicSS(Rodas5P()))
-        rows = temp_validity_report(hotter, ssys)
-        @test hotter.retcode == ReturnCode.Failure
-        @test getproperty.(rows, :variable) == fill(:T_property_outer, 4)
-        @test getproperty.(rows, :value) ≈ hotter[ssys.ch.T_property_outer]
     end
 
-    @testset "a hot wall is not listed for $htc, which reads at the bulk" for htc in (
-        HTC.FromFunction((args...) -> 5000.0), HTC.DittusBoelter(; basis=HTC.AtBulk()),
+    @testset "a film outside the range is a Failure with $htc" for htc in (
+        HTC.DittusBoelter(), HTC.DittusBoelter(; basis=HTC.AtBulk()),
+        HTC.FromFunction((args...) -> 5000.0),
     )
         ssys = hot_wall_loop(htc)
         sol = solve_steady(ssys, [ssys.wall.T_bc => 750.0]; solver=DynamicSS(Rodas5P()))
-        @test sol.retcode == ReturnCode.Success
-        @test isempty(temp_validity_report(sol, ssys))
+        rows = temp_validity_report(sol, ssys)
+        @test sol.retcode == ReturnCode.Failure
+        @test getproperty.(rows, :variable) == fill(:T_film_outer, 4)
+        @test getproperty.(rows, :value) ≈ sol[ssys.ch.T_film_outer]
     end
 
     @testset "a channel inside a nested assembly" begin

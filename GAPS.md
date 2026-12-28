@@ -251,8 +251,8 @@ What remains:
   350 °C for H₂O and 3.8 to 300 °C for D₂O, and its `domain_report` runs when the user calls
   it. Here `solve_steady` and `solve_transient` make the check, warn, and return a solution that
   left the range as failed. Python lists the wall temperatures too.
-  `Thresholds.temp_validity_report` lists instead the temperature at which each face's heat
-  transfer model reads the properties, often the film's.
+  `Thresholds.temp_validity_report` lists the film temperatures instead, whatever heat
+  transfer model the channel has.
 - **A transient steps onto every saved time.** Python's solver reads the saved values off its
   interpolant, which strays inside a long implicit step: 0.5 m on a draining pool level.
   `solve_transient` passes the saved times as `tstops`, so every saved value is one the solver

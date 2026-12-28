@@ -319,17 +319,21 @@ end
 """
     temp_validity_report(sol, sys) -> Vector{NamedTuple}
 
-The temperatures outside the coolant's [`validity`](@ref STREAM.Substances.validity) at which
-a solution evaluated the coolant's properties, in every channel cell.
+The channel temperatures of a solution that lie outside the coolant's
+[`validity`](@ref STREAM.Substances.validity).
 
-Each channel evaluates them at its coolant temperature `T`. A `ChannelAndContacts` also
-evaluates them where the heat transfer model of each face reads them, `T_property_left` and so
-on, which is often the film temperature, midway between the wall and the coolant.
+Two temperatures have to be inside it in every cell: the coolant's, `T`, and in a
+`ChannelAndContacts` the film's on each face, `T_film_left` and so on, midway between the wall
+and the coolant.
 
-Three temperatures a channel reads properties at are not checked. The first cell reads `cₚ` at
+The film is checked whatever heat transfer model the channel has. A model that reads no
+property there, such as a fixed coefficient or a correlation set to the bulk temperature, also
+fails when its film is outside the range. That takes a wall several hundred degrees above the
+coolant, where a single-phase result is not meaningful anyway.
+
+Two temperatures a channel reads properties at are not checked. The first cell reads `cₚ` at
 the temperature of the coolant entering the channel. A friction model with a heated-wall
-correction reads the viscosity at the wall. [`HTC.SubcooledBoiling`](@ref
-STREAM.HTC.SubcooledBoiling) reads the coolant at saturation.
+correction reads the viscosity at the wall.
 
 Only channels are checked, since other components do not record their coolant.
 
@@ -343,7 +347,7 @@ warn of every row, and return the solution with the return code `Failure`.
 # Returns
 One `(site, variable, cell, time, value, validity)` per cell and variable that left the range:
 the channel's name, prefixed by the assemblies it sits in, the variable (`:T`, or
-`:T_property_left` and so on), the cell, the first saved time it was outside (`nothing` for a
+`:T_film_left` and so on), the cell, the first saved time it was outside (`nothing` for a
 steady solution), its value then [°C], and the range. A value that is not a number counts as
 outside. Times and values are plain numbers, also for a solution that carries derivatives. An
 empty vector means that none left the range, or that no channel's coolant declares one.
@@ -374,13 +378,12 @@ end
 """
     _property_temperatures(channel) -> Vector{Symbol}
 
-The variables of `channel` that hold the temperatures it evaluates the coolant's properties
-at: its coolant temperature, and where the heat transfer model of each face reads them, if it
-has one.
+The variables of `channel` whose temperatures have to be inside the coolant's validity: its
+coolant temperature, and the film temperature of each face if it has them.
 """
 function _property_temperatures(channel)
-    at_faces = [Symbol(:T_property_, face) for face in keys(duct(channel).heated)]
-    return [:T; filter(name -> hasproperty(channel, name), at_faces)]
+    films = [Symbol(:T_film_, face) for face in keys(duct(channel).heated)]
+    return [:T; filter(film -> hasproperty(channel, film), films)]
 end
 
 """

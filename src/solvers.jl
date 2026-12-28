@@ -35,9 +35,9 @@ An operating point is ModelingToolkit's single map over both unknowns and parame
 A steady-state solution. Index it with the variables of `ssys`, `sol[ssys.component.variable]`,
 and start a transient from it with `solve_transient(ssys, sol, times)`.
 
-A solution that evaluated the coolant's properties outside their
-[`validity`](@ref STREAM.Substances.validity) in a channel is returned with the return code
-`Failure`, and a warning lists where, as
+A solution with a channel's coolant or film temperature outside the coolant's
+[`validity`](@ref STREAM.Substances.validity) is returned with the return code `Failure`, and
+a warning lists where, as
 [`Thresholds.temp_validity_report`](@ref STREAM.Thresholds.temp_validity_report) does.
 """
 function solve_steady(ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, reltol=1e-6)
@@ -63,9 +63,9 @@ end
     _checked(sol, ssys) -> sol
 
 `sol`, after the check [`solve_steady`](@ref) and [`solve_transient`](@ref) make of a solution
-before returning it. One that evaluated the coolant's properties outside their validity is
-returned with a warning, and with the return code `Failure` in place of a successful one. A
-solve that failed keeps its own code.
+before returning it. One with a temperature outside the coolant's validity is returned with a
+warning, and with the return code `Failure` in place of a successful one. A solve that failed
+keeps its own code.
 """
 function _checked(sol, ssys)
     rows = Thresholds.temp_validity_report(sol, ssys)
@@ -89,8 +89,8 @@ function _warn_outside_validity(rows)
         "$site.$variable[$cell] = $(round(value; sigdigits=5)) °C$from, " *
         "outside $T_min to $T_max °C"
     end
-    @warn "the coolant's properties were evaluated outside the temperatures they hold " *
-          "over, so this solution is not a success:\n" * join(lines, "\n")
+    @warn "a coolant or film temperature is outside the range the coolant's properties " *
+          "hold over, so this solution is not a success:\n" * join(lines, "\n")
 end
 
 """
@@ -169,7 +169,7 @@ interpolant between them can stray well past the tolerance: a draining pool's le
 # Returns
 `SciMLBase.ODESolution`. Access time-dependent results via `sol[ssys.component.variable, :]`.
 
-A solution that evaluated the coolant's properties outside their
+A solution with a channel's coolant or film temperature outside the coolant's
 [`validity`](@ref STREAM.Substances.validity) at a saved time is returned with the return code
 `Failure` and a warning, as [`solve_steady`](@ref) returns one. A run that a callback ended on
 purpose outside the range also comes back as `Failure`, not `Terminated`.

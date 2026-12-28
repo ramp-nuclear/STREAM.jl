@@ -102,10 +102,8 @@ An [`AbstractHTC`](@ref) is the handle a channel is handed, and it answers one q
 
 The duct is handed over on every call, so one model serves channels of any geometry. Anything
 else a correlation needs (gravity, a transition band, a development length) it captures when
-constructed. A user-defined model is a struct plus that method, and a method of
-[`property_temperature`](@ref) that says where it reads the coolant's properties, so that a
-solve can check them against the coolant's range. [`FromFunction`](@ref) covers the one-off
-case.
+constructed. A user-defined model is a struct plus that one method;
+[`FromFunction`](@ref) covers the one-off case.
 
 Two layers. The Nusselt correlations (`dittus_boelter`, `elenbaas_nusselt`, the laminar forms)
 are dimensionless, taking `(Re, Pr, T_wall, T_bulk)` and returning Nu. The models
@@ -219,7 +217,7 @@ saved time for a transient, and applies the functions you name. [`chfr`](@ref) b
 CHF-ratio closure with face selection and a zero-flux guard, and [`worst_case`](@ref) finds
 the smallest margin and where and when it occurs. [`cavitation`](@ref) names the orifice
 throats that reached saturation during a run, and [`temp_validity_report`](@ref) the channel
-cells that evaluated the coolant's properties outside the range they hold over.
+cells whose coolant or film temperature is outside the range the coolant's properties hold over.
 
 Analysis needs a channel carrying a wall temperature, so `Channel` or `ChannelAndContacts`, not
 `ChannelHeatFlux`.

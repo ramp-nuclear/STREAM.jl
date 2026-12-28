@@ -128,7 +128,7 @@ The property fits of a coolant hold over a range of temperatures, its
 Outside it the property functions still return what the fits give, which can be far from the
 liquid's: the fit for the density of `D2O` is negative at 600 °C. A solve can end there, so
 [`solve_steady`](@ref) and [`solve_transient`](@ref) check their solution before they return
-it. If a channel evaluated the coolant's properties outside the range, the solution comes
+it. If a channel's coolant or film temperature is outside the range, the solution comes
 back with the return code `Failure` and a warning that lists where. Here is a loop with its
 sink held at -5 °C:
 
@@ -153,12 +153,9 @@ report = Thresholds.temp_validity_report(sol, cold)
 report
 ```
 
-It checks the coolant temperature in each cell and, in a `ChannelAndContacts`, the
-temperature at which the heat transfer model of each face reads the properties, its
-[`HTC.property_temperature`](@ref). For [`HTC.DittusBoelter`](@ref), the default, that is the
-film temperature, midway between the wall and the coolant, so a hot wall is listed only when it
-takes the film out of the range. A model that reads the properties at the bulk temperature
-gives no row for a hot wall.
+It checks the coolant temperature in each cell and, in a `ChannelAndContacts`, the film
+temperature of each face, midway between the wall and the coolant. A hot wall is listed only
+when it takes the film out of the range, whatever heat transfer model the channel has.
 
 A new coolant declares its range with one more method. One without it is not checked:
 
