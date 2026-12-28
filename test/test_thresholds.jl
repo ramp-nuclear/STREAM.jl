@@ -582,6 +582,30 @@ end
         @test isempty(temp_validity_report(sol, ssys))
     end
 
+    @testset "a channel inside a nested assembly" begin
+        @named pump = Pump(3.0e4)
+        @named bc = HeatExchanger(-5.0)
+        @named ch = Channel(; n=2, geometry=Duct(0.6, Circular(0.01)))
+        cell = assembly(Equation[], ch; name=:cell)
+        core = assembly(Equation[], cell; name=:core)
+        conns = [inseries(pump, bc, core.cell.ch, pump), pump.inlet.p ~ 1.0e5]
+        @mtkcompile nested = assembly(conns, pump, bc, core)
+        sol = solve_steady(nested)
+        rows = temp_validity_report(sol, nested)
+        @test getproperty.(rows, :site) == fill(:core₊cell₊ch, 2)
+        @test rows == temp_validity_report(sol, nested.core)
+        @test rows == temp_validity_report(sol, nested.core.cell)
+        @test rows == temp_validity_report(sol, nested.core.cell.ch)
+    end
+
+    @testset "a temperature that is not a number is listed" begin
+        sol = solve_steady(loop)
+        sol.u .= NaN
+        rows = temp_validity_report(sol, loop)
+        @test getproperty.(rows, :cell) == 1:5
+        @test all(row -> isnan(row.value), rows)
+    end
+
     @testset "a transient gives the first saved time outside" begin
         steady = solve_steady(loop)
         # the hot water fills the pipe well within a second

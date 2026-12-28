@@ -384,20 +384,30 @@ end
 """
     _channels(sys) -> Vector
 
-Every channel in `sys`, at any depth, each reached through `sys` so that its variables index a
-solution of the model.
+Every channel in `sys`, a compiled model or a part of one, at any depth.
 
 `mtkcompile` flattens a model, so a compiled one lists no parts to look for channels in. The
 model as it was before compilation does, and the compiled one keeps it as its parent.
 """
 function _channels(sys)
-    isnothing(ModelingToolkit.getmetadata(sys, _CoolantKey, nothing)) || return [sys]
     composed = sys
     while !isnothing(ModelingToolkit.get_parent(composed))
         composed = ModelingToolkit.get_parent(composed)
     end
-    names = nameof.(ModelingToolkit.get_systems(composed))
-    return reduce(vcat, [_channels(getproperty(sys, name)) for name in names]; init=[])
+    return _channels_within(composed)
+end
+
+"""
+    _channels_within(part) -> Vector
+
+`part` itself if it is a channel, and otherwise the channels among its own parts, at any depth.
+A channel is recognised by the coolant it recorded when it was built. Each is named by its path
+from the whole model, so its variables index a solution.
+"""
+function _channels_within(part)
+    isnothing(ModelingToolkit.getmetadata(part, _CoolantKey, nothing)) || return [part]
+    names = nameof.(ModelingToolkit.get_systems(part))
+    return reduce(vcat, [_channels_within(getproperty(part, name)) for name in names]; init=[])
 end
 
 """
