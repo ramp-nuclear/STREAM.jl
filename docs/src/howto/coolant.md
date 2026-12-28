@@ -144,11 +144,11 @@ sol = solve_steady(cold)
 sol.retcode
 ```
 
-[`Thresholds.domain_report`](@ref) returns the same list, for the whole model or for one
-channel. It is empty for a solution that stayed inside:
+[`Thresholds.temp_validity_report`](@ref) returns the same list, for the whole model or
+for one channel. It is empty for a solution that stayed inside:
 
 ```@example coolant
-report = Thresholds.domain_report(sol, cold)
+report = Thresholds.temp_validity_report(sol, cold)
 @assert length(report) == 3
 report
 ```

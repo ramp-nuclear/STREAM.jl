@@ -317,7 +317,7 @@ function cavitation(sol, orifices...)
 end
 
 """
-    domain_report(sol, sys) -> Vector{NamedTuple}
+    temp_validity_report(sol, sys) -> Vector{NamedTuple}
 
 The temperatures outside the coolant's [`validity`](@ref STREAM.Substances.validity) at which
 a solution evaluated the coolant's properties, in every channel cell.
@@ -343,7 +343,7 @@ temperature), the cell, the first saved time it was outside (`nothing` for a ste
 its value then [°C], and the range. A value that is not a number counts as outside. An empty
 vector means that none left the range, or that no channel's coolant declares one.
 """
-function domain_report(sol, sys)
+function temp_validity_report(sol, sys)
     rows = @NamedTuple{
         site::Symbol, variable::Symbol, cell::Int, time::Union{Float64,Nothing},
         value::Float64, validity::NTuple{2,Float64},

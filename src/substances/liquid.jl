@@ -103,8 +103,8 @@ The temperatures [°C] the property fits of `liquid` hold over, or `nothing` for
 declares none, such as a [`Liquid`](@ref) of fixed values.
 
 Declaring a range does not change what the property functions return outside it.
-[`Thresholds.domain_report`](@ref STREAM.Thresholds.domain_report) lists where a solution left
-it. A new coolant declares its own with one method,
+[`Thresholds.temp_validity_report`](@ref STREAM.Thresholds.temp_validity_report) lists where
+a solution left it. A new coolant declares its own with one method,
 `Substances.validity(::MoltenSalt) = (460.0, 700.0)`.
 
 # Examples

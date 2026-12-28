@@ -216,8 +216,8 @@ either its raw arguments or a [`ChannelState`](@ref).
 saved time for a transient, and applies the functions you name. [`chfr`](@ref) builds a
 CHF-ratio closure with face selection and a zero-flux guard, and [`worst_case`](@ref) finds
 the smallest margin and where and when it occurs. [`cavitation`](@ref) names the orifice
-throats that reached saturation during a run, and [`domain_report`](@ref) the channel cells
-that evaluated the coolant's properties outside the range they hold over.
+throats that reached saturation during a run, and [`temp_validity_report`](@ref) the channel
+cells that evaluated the coolant's properties outside the range they hold over.
 
 Analysis needs a channel carrying a wall temperature, so `Channel` or `ChannelAndContacts`, not
 `ChannelHeatFlux`.
@@ -237,7 +237,7 @@ include("thresholds/thresholds.jl")
 include("thresholds/analysis.jl")
 export bergles_rohsenow_t_onb, q_boiling_onset, q_OFI_whittle_forgan, q_OSV_saha_zuber
 export q_CHF_sudo_kaminaga, q_CHF_mirshak, q_CHF_fabrega, twall_limit
-export ChannelState, threshold_analysis, chfr, worst_case, cavitation, domain_report
+export ChannelState, threshold_analysis, chfr, worst_case, cavitation, temp_validity_report
 end
 
 """

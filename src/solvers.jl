@@ -34,7 +34,7 @@ An operating point is ModelingToolkit's single map over both unknowns and parame
 A solution that evaluated the coolant's properties outside their
 [`validity`](@ref STREAM.Substances.validity) in a channel is returned with the return code
 `Failure`, and a warning lists where, as
-[`Thresholds.domain_report`](@ref STREAM.Thresholds.domain_report) does.
+[`Thresholds.temp_validity_report`](@ref STREAM.Thresholds.temp_validity_report) does.
 
 # Returns
 A steady-state solution. Index it with the variables of `ssys`, `sol[ssys.component.variable]`,
@@ -68,7 +68,7 @@ returned with a warning, and with the return code `Failure` in place of a succes
 solve that failed keeps its own code.
 """
 function _checked(sol, ssys)
-    rows = Thresholds.domain_report(sol, ssys)
+    rows = Thresholds.temp_validity_report(sol, ssys)
     isempty(rows) && return sol
     _warn_outside_validity(rows)
     SciMLBase.successful_retcode(sol) || return sol
@@ -79,7 +79,8 @@ end
     _warn_outside_validity(rows)
 
 Warn of `rows`, the rows of a
-[`Thresholds.domain_report`](@ref STREAM.Thresholds.domain_report), one per line.
+[`Thresholds.temp_validity_report`](@ref STREAM.Thresholds.temp_validity_report), one per
+line.
 """
 function _warn_outside_validity(rows)
     lines = map(rows) do (; site, variable, cell, time, value, validity)

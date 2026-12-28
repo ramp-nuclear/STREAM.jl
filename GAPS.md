@@ -104,7 +104,7 @@ The channel model ends at bulk saturation, and nothing says so during a run. `st
   `T_sat − T_bulk`, with `T_sat` already at the static pressure.
 - Post-run saturation crossings, first crossing, and raise-on-crossing.
 - A static pressure below zero in its report of states outside a coolant's range.
-  `Thresholds.domain_report` lists the temperatures only.
+  `Thresholds.temp_validity_report` lists the temperatures only.
 
 **Size:** about 100 lines, in `src/thresholds/analysis.jl` beside `threshold_analysis`.
 
@@ -250,8 +250,9 @@ What remains:
 - **A solve checks the coolant's range itself.** `stream-next` declares the same ranges, 0.1 to
   350 °C for H₂O and 3.8 to 300 °C for D₂O, and its `domain_report` runs when the user calls
   it. Here `solve_steady` and `solve_transient` make the check, warn, and return a solution that
-  left the range as failed. Python lists the wall temperatures too. `Thresholds.domain_report`
-  lists the film temperatures instead, since that is where the properties are evaluated.
+  left the range as failed. Python lists the wall temperatures too.
+  `Thresholds.temp_validity_report` lists the film temperatures instead, since that is where
+  the properties are evaluated.
 - **A transient steps onto every saved time.** Python's solver reads the saved values off its
   interpolant, which strays inside a long implicit step: 0.5 m on a draining pool level.
   `solve_transient` passes the saved times as `tstops`, so every saved value is one the solver

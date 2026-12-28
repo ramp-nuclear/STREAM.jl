@@ -521,15 +521,15 @@ end
     @test occursin("chf", err.msg)
 end
 
-@testset "domain_report lists where coolant properties were evaluated out of range" begin
+@testset "temp_validity_report lists where coolant properties were evaluated out of range" begin
     loop = build_loop(; n=5)
-    @test isempty(domain_report(solve_steady(loop), loop))
+    @test isempty(temp_validity_report(solve_steady(loop), loop))
 
     @testset "a coolant that is too cold" begin
         cold = build_loop(; n=5, T_inlet=-5.0, T_wall=-5.0)
         sol = solve_steady(cold)
-        rows = domain_report(sol, cold)
-        @test rows == domain_report(sol, cold.ch)
+        rows = temp_validity_report(sol, cold)
+        @test rows == temp_validity_report(sol, cold.ch)
         @test getproperty.(rows, :site) == fill(:ch, 5)
         @test getproperty.(rows, :variable) == fill(:T, 5)
         @test getproperty.(rows, :cell) == 1:5
@@ -551,10 +551,10 @@ end
         @mtkcompile ssys = assembly(conns, pump, bc, ch, wall)
         sol = solve_steady(ssys)
         @test sol.retcode == ReturnCode.Success
-        @test isempty(domain_report(sol, ssys))
+        @test isempty(temp_validity_report(sol, ssys))
 
         hotter = solve_steady(ssys, [ssys.wall.T_bc => 800.0])
-        rows = domain_report(hotter, ssys)
+        rows = temp_validity_report(hotter, ssys)
         @test getproperty.(rows, :variable) == fill(:T_film_outer, 4)
         @test getproperty.(rows, :value) ≈ hotter[ssys.ch.T_film_outer]
     end
@@ -563,7 +563,7 @@ end
         steady = solve_steady(loop)
         # the hot water fills the pipe well within a second
         run = solve_transient(loop, steady, 0.0:1.0:3.0; overrides=[loop.bc.T_bc => 500.0])
-        rows = domain_report(run, loop)
+        rows = temp_validity_report(run, loop)
         @test getproperty.(rows, :time) == fill(1.0, 5)
         @test getproperty.(rows, :value) ≈ run[loop.ch.T, 2]
     end
@@ -581,7 +581,7 @@ end
         @mtkcompile ssys = assembly(conns, pump, bc, frozen)
         sol = solve_steady(ssys)
         @test sol.retcode == ReturnCode.Success
-        @test isempty(domain_report(sol, ssys))
+        @test isempty(temp_validity_report(sol, ssys))
     end
 end
 
