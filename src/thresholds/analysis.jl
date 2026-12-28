@@ -342,9 +342,10 @@ warn of every row, and return the solution with the return code `Failure`.
 # Returns
 One `(site, variable, cell, time, value, validity)` per cell and variable that left the range:
 the channel's name, prefixed by the assemblies it sits in, the variable (`:T`, or
-`:T_property_left` and so on), the cell, the first saved time it was outside (`nothing` for a steady solution),
-its value then [°C], and the range. A value that is not a number counts as outside. An empty
-vector means that none left the range, or that no channel's coolant declares one.
+`:T_property_left` and so on), the cell, the first saved time it was outside (`nothing` for a
+steady solution), its value then [°C], and the range. A value that is not a number counts as
+outside. Times and values are plain numbers, also for a solution that carries derivatives. An
+empty vector means that none left the range, or that no channel's coolant declares one.
 """
 function temp_validity_report(sol, sys)
     rows = @NamedTuple{
@@ -361,9 +362,9 @@ function temp_validity_report(sol, sys)
         for (cell, history) in enumerate(eachrow(temperature))
             k = findfirst(T -> !(T_min <= T <= T_max), history)
             isnothing(k) && continue
-            time = transient ? sol.t[k] : nothing
-            push!(rows, (; site=nameof(channel), variable, cell, time, value=history[k],
-                         validity=limits))
+            time = transient ? SciMLBase.value(sol.t[k]) : nothing
+            value = SciMLBase.value(history[k])
+            push!(rows, (; site=nameof(channel), variable, cell, time, value, validity=limits))
         end
     end
     return rows

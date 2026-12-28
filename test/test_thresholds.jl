@@ -9,6 +9,7 @@ using STREAM.Components: Channel  # explicit: Base.Channel also exists
 using ModelingToolkit
 using ModelingToolkit: t_nounits as t
 using OrdinaryDiffEq: ReturnCode
+using ForwardDiff: ForwardDiff
 using OrdinaryDiffEq: Rodas5P
 using SteadyStateDiffEq: DynamicSS
 
@@ -604,6 +605,17 @@ end
         rows = temp_validity_report(sol, loop)
         @test getproperty.(rows, :cell) == 1:5
         @test all(row -> isnan(row.value), rows)
+    end
+
+    @testset "a solution that carries derivatives gives plain numbers" begin
+        cold = build_loop(; n=5, T_inlet=-5.0, T_wall=-5.0)
+        rows = nothing
+        ForwardDiff.derivative(-5.0) do T_inlet
+            sol = solve_steady(cold, [cold.bc.T_bc => T_inlet])
+            rows = temp_validity_report(sol, cold)
+            return sol[cold.ch.T[5]]
+        end
+        @test getproperty.(rows, :value) ≈ fill(-5.0, 5)
     end
 
     @testset "a transient gives the first saved time outside" begin

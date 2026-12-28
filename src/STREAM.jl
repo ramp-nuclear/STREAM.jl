@@ -228,6 +228,7 @@ module Thresholds
 using ModelingToolkit
 using QuadGK
 using ForwardDiff: ForwardDiff
+using OrdinaryDiffEq: SciMLBase
 using ..STREAM: AbstractLiquid, Liquid, G_EARTH, coolant
 using ..STREAM: Duct, Rectangular, Circular, Annular, flow_area, hydraulic_diameter
 using ..STREAM: heated_perimeter, duct, _map_lengths
