@@ -9,6 +9,29 @@ using STREAM.Components: Channel  # explicit: Base.Channel also exists
 using ModelingToolkit
 using ModelingToolkit: t_nounits as t
 using OrdinaryDiffEq: ReturnCode
+using ForwardDiff: ForwardDiff
+using OrdinaryDiffEq: Rodas5P
+using SteadyStateDiffEq: DynamicSS
+
+"""
+    hot_wall_loop(htc) -> System
+
+A pumped loop at 40 °C through a pipe (`ch`) whose heat transfer model is `htc`, heated by a wall
+(`wall`) held at 400 °C, compiled.
+"""
+function hot_wall_loop(htc)
+    @named pump = Pump(3.0e4)
+    @named bc = HeatExchanger(40.0)
+    @named ch = ChannelAndContacts(; n=4, geometry=Duct(0.6, Circular(0.01)), htc)
+    @named wall = ConstantTemperature(400.0; n=4)
+    conns = [
+        inseries(pump, bc, ch, pump),
+        pump.inlet.p ~ 1.0e5,
+        Connect.faces((wall, :thermal) => (ch, :thermal_outer)),
+    ]
+    @mtkcompile ssys = assembly(conns, pump, bc, ch, wall)
+    return ssys
+end
 
 @testset "Threshold Analysis" begin
 
@@ -519,6 +542,120 @@ end
     @test err isa ArgumentError
     @test occursin("ChannelHeatFlux", err.msg)
     @test occursin("chf", err.msg)
+end
+
+@testset "temp_validity_report lists the coolant and film temperatures out of range" begin
+    loop = build_loop(; n=5)
+    @test isempty(temp_validity_report(solve_steady(loop), loop))
+
+    @testset "a coolant that is too cold" begin
+        cold = build_loop(; n=5, T_inlet=-5.0, T_wall=-5.0)
+        sol = solve_steady(cold)
+        rows = temp_validity_report(sol, cold)
+        @test rows == temp_validity_report(sol, cold.ch)
+        @test getproperty.(rows, :site) == fill(:ch, 5)
+        @test getproperty.(rows, :variable) == fill(:T, 5)
+        @test getproperty.(rows, :cell) == 1:5
+        @test getproperty.(rows, :value) ≈ fill(-5.0, 5)
+        @test all(row -> isnothing(row.time), rows)
+        @test all(row -> row.validity == Substances.validity(H2O), rows)
+    end
+
+    @testset "a hot wall whose film stays inside the range gives no row" begin
+        ssys = hot_wall_loop(HTC.DittusBoelter())
+        sol = solve_steady(ssys)
+        @test sol.retcode == ReturnCode.Success
+        @test isempty(temp_validity_report(sol, ssys))
+    end
+
+    @testset "a film outside the range is a Failure with $htc" for htc in (
+        HTC.DittusBoelter(), HTC.DittusBoelter(; basis=HTC.AtBulk()),
+        HTC.FromFunction((args...) -> 5000.0),
+    )
+        ssys = hot_wall_loop(htc)
+        sol = solve_steady(ssys, [ssys.wall.T_bc => 750.0]; solver=DynamicSS(Rodas5P()))
+        rows = temp_validity_report(sol, ssys)
+        @test sol.retcode == ReturnCode.Failure
+        @test getproperty.(rows, :variable) == fill(:T_film_outer, 4)
+        @test getproperty.(rows, :value) ≈ sol[ssys.ch.T_film_outer]
+    end
+
+    @testset "a channel inside a nested assembly" begin
+        @named pump = Pump(3.0e4)
+        @named bc = HeatExchanger(-5.0)
+        @named ch = Channel(; n=2, geometry=Duct(0.6, Circular(0.01)))
+        cell = assembly(Equation[], ch; name=:cell)
+        core = assembly(Equation[], cell; name=:core)
+        conns = [inseries(pump, bc, core.cell.ch, pump), pump.inlet.p ~ 1.0e5]
+        @mtkcompile nested = assembly(conns, pump, bc, core)
+        sol = solve_steady(nested)
+        rows = temp_validity_report(sol, nested)
+        @test getproperty.(rows, :site) == fill(:core₊cell₊ch, 2)
+        @test rows == temp_validity_report(sol, nested.core)
+        @test rows == temp_validity_report(sol, nested.core.cell)
+        @test rows == temp_validity_report(sol, nested.core.cell.ch)
+    end
+
+    @testset "a temperature that is not a number is listed" begin
+        sol = solve_steady(loop)
+        sol.u .= NaN
+        rows = temp_validity_report(sol, loop)
+        @test getproperty.(rows, :cell) == 1:5
+        @test all(row -> isnan(row.value), rows)
+    end
+
+    @testset "a solution that carries derivatives gives plain numbers" begin
+        cold = build_loop(; n=5, T_inlet=-5.0, T_wall=-5.0)
+        rows = nothing
+        ForwardDiff.derivative(-5.0) do T_inlet
+            sol = solve_steady(cold, [cold.bc.T_bc => T_inlet])
+            rows = temp_validity_report(sol, cold)
+            return sol[cold.ch.T[5]]
+        end
+        @test getproperty.(rows, :value) ≈ fill(-5.0, 5)
+    end
+
+    @testset "a transient gives the first saved time outside" begin
+        steady = solve_steady(loop)
+        # the hot water fills the pipe well within a second
+        run = solve_transient(loop, steady, 0.0:1.0:3.0; overrides=[loop.bc.T_bc => 500.0])
+        rows = temp_validity_report(run, loop)
+        @test getproperty.(rows, :time) == fill(1.0, 5)
+        @test getproperty.(rows, :value) ≈ run[loop.ch.T, 2]
+    end
+
+    @testset "a coolant that declares no validity has no rows" begin
+        frozen = Channel(; name=:ch, n=2, geometry=Duct(0.6, Circular(0.01)), h=5000.0,
+                         liquid=Liquid(; ρ=1000.0, cₚ=4180.0, μ=1.0e-3, κ=0.6))
+        @named pump = Pump(3.0e4)
+        @named bc = HeatExchanger(500.0)
+        conns = [
+            inseries(pump, bc, frozen, pump),
+            pump.inlet.p ~ 1.0e5,
+            frozen.T_wall_outer .~ 500.0,
+        ]
+        @mtkcompile ssys = assembly(conns, pump, bc, frozen)
+        sol = solve_steady(ssys)
+        @test sol.retcode == ReturnCode.Success
+        @test isempty(temp_validity_report(sol, ssys))
+    end
+end
+
+@testset "a solution outside the coolant's validity is returned as failed" begin
+    cold = build_loop(; n=2, T_inlet=-5.0, T_wall=-5.0)
+    warning = r"ch\.T\[1\] = -5\.0 °C, outside 0\.1 to 350\.0 °C\nch\.T\[2\] = -5\.0 °C"
+    steady = @test_logs (:warn, warning) match_mode=:any solve_steady(cold)
+    @test steady.retcode == ReturnCode.Failure
+
+    times = 0.0:0.5:1.0
+    warning = r"ch\.T\[1\] = -5\.0 °C from 0\.0 s, outside"
+    run = @test_logs (:warn, warning) match_mode=:any solve_transient(cold, steady, times)
+    @test run.retcode == ReturnCode.Failure
+
+    @testset "a solve that failed keeps its own return code" begin
+        stopped = solve_transient(cold, steady, times; maxiters=1)
+        @test stopped.retcode == ReturnCode.MaxIters
+    end
 end
 
 @testset "chfr helper" begin

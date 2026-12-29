@@ -12,9 +12,12 @@ Fits along the saturation line, so every property except the saturation temperat
 temperature alone and ignores its pressure argument. Temperatures are Celsius, pressures Pa.
 
 Several correlations wrap their argument in `abs`, which keeps a solver iterate that wanders
-below the fitted range from raising a `DomainError`.
+below the fitted range from raising a `DomainError`. The fits hold from 0.1 to 350 °C, its
+[`validity`](@ref).
 """
 struct LightWater <: AbstractLiquid end
+
+validity(::LightWater) = (0.1, 350.0)
 
 """
     H2O

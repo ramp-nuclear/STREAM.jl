@@ -530,6 +530,10 @@ heated width.
   STREAM.Substances.coolant). It drives the energy balance,
   friction, the HTC model, and the dimensionless observables.
 
+# Film temperature
+`T_film_<face>(t)[1:n]`, such as `T_film_left`, is the film temperature of a face [°C], midway
+between its wall and the coolant.
+
 # Ports
 - `inlet`, `outlet` -- `FlowPort`
 - `thermal_<face>[1:n]` -- a `ThermalPort` array per face, one port per axial cell, such as
@@ -555,6 +559,7 @@ heated width.
     # evaluated at T_film makes h_tc a tearing variable whose init guess-map is
     # self-referential without a numeric seed (MTK "Cyclic guesses").
     h_tc = _per_face(:h_tc_, faces, n; default=5000.0)
+    T_film = _per_face(:T_film_, faces, n)
     Nu_face = _per_face(:Nu_, faces, n)
     Gr_over_Re2 = _per_face(:Gr_over_Re2_, faces, n)
     velocity = scalarize(only(@variables velocity(t)[1:n]))
@@ -579,6 +584,7 @@ heated width.
         # may not have: Nu = h·Dh/κ at the film temperature.
         Nu_face[f] .~ Nu.(h_tc[f], Dh, κ.(liquid, film_temperature.(wall_T[f], T))),
         vars.T_wall[f] .~ wall_T[f],
+        T_film[f] .~ film_temperature.(wall_T[f], T),
         Gr_over_Re2[f] .~ Gr.(liquid, T, wall_T[f], Dh, g) ./ Re_bulk .^ 2,
     )
     variant_eqs = _flat(map(face_eqs, faces))
@@ -591,8 +597,8 @@ heated width.
     return _channel_system(;
         name, n, geometry, g, darcy, liquid, vars, inlet, outlet, q_face,
         T_wall=_mean_wall(wall_T),
-        extra_vars=(values(h_tc)..., values(Nu_face)..., velocity, values(Gr_over_Re2)...,
-                    Q_wall_total),
+        extra_vars=(values(h_tc)..., values(T_film)..., values(Nu_face)..., velocity,
+                    values(Gr_over_Re2)..., Q_wall_total),
         extra_eqs=variant_eqs, extra_obs=variant_obs,
         extra_ports=Iterators.flatten(values(ports)),
     )

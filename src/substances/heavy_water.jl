@@ -9,9 +9,12 @@ The correlations are those of Crabtree and Siman-Tov [CrabtreeSimantov1993](@cit
 [`D2O`](@ref) is the singleton instance.
 
 Same shape as [`LightWater`](@ref): saturation-line fits in Celsius and Pa, with the pressure
-argument unused outside `sat_temperature`.
+argument unused outside `sat_temperature`. The fits hold from 3.8 to 300 °C, its
+[`validity`](@ref).
 """
 struct HeavyWater <: AbstractLiquid end
+
+validity(::HeavyWater) = (3.8, 300.0)
 
 """
     D2O

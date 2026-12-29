@@ -17,7 +17,7 @@ checked and found equivalent is listed at the end, so nobody has to re-derive it
 - [In review](#in-review)
 - [What remains](#what-remains)
   1. [Loss of coolant: the benchmark and the pressure anchor](#1-loss-of-coolant-the-benchmark-and-the-pressure-anchor)
-  2. [Saturation stop and range checks](#2-saturation-stop-and-range-checks)
+  2. [Saturation stop](#2-saturation-stop)
   3. [Thresholds](#3-thresholds)
   4. [Power shapes](#4-power-shapes)
   5. [Hydraulic components](#5-hydraulic-components)
@@ -96,19 +96,17 @@ drain matches the closed form to 8e-5 m. Two pieces remain:
 **Size:** a few days for the benchmark, most of it matching Python's timings. The anchor is a
 sweep through the examples and tests.
 
-### 2. Saturation stop and range checks
+### 2. Saturation stop
 
 The channel model ends at bulk saturation, and nothing says so during a run. `stream-next` adds:
 
 - An opt-in stop at bulk saturation. Here that is one abort transition per channel on
   `T_sat − T_bulk`, with `T_sat` already at the static pressure.
 - Post-run saturation crossings, first crossing, and raise-on-crossing.
-- Declared validity ranges per coolant, 0.1 to 350 °C for H₂O and 3.8 to 300 °C for D₂O,
-  and a report of any state outside them. This matters more here than in Python, because our
-  property fits fold their argument through `abs`, which hides a value out of range instead of
-  producing NaN.
+- A static pressure below zero in its report of states outside a coolant's range.
+  `Thresholds.temp_validity_report` lists the temperatures only.
 
-**Size:** 100 to 130 lines, in `src/thresholds/analysis.jl` beside `threshold_analysis`.
+**Size:** about 100 lines, in `src/thresholds/analysis.jl` beside `threshold_analysis`.
 
 ### 3. Thresholds
 
@@ -247,6 +245,12 @@ What remains:
   `monte_carlo` do the solving, and the derivatives are a value the caller keeps rather than a
   cache. A steady problem and a transient are separate types, not one constructor told apart
   by its arguments.
+- **A solve checks the coolant's range itself.** `stream-next` declares the same ranges, 0.1 to
+  350 °C for H₂O and 3.8 to 300 °C for D₂O, and its `domain_report` runs when the user calls
+  it. Here `solve_steady` and `solve_transient` make the check, warn, and return a solution that
+  left the range as failed. Python lists the wall temperatures too.
+  `Thresholds.temp_validity_report` lists the film temperatures instead, whatever heat
+  transfer model the channel has.
 - **A transient steps onto every saved time.** Python's solver reads the saved values off its
   interpolant, which strays inside a long implicit step: 0.5 m on a draining pool level.
   `solve_transient` passes the saved times as `tstops`, so every saved value is one the solver

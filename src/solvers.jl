@@ -36,6 +36,11 @@ An operating point is ModelingToolkit's single map over both unknowns and parame
 # Returns
 A steady-state solution. Index it with the variables of `ssys`, `sol[ssys.component.variable]`,
 and start a transient from it with `solve_transient(ssys, sol, times)`.
+
+A solution with a channel's coolant or film temperature outside the coolant's
+[`validity`](@ref STREAM.Substances.validity) is returned with the return code `Failure`, and
+a warning lists where, as
+[`Thresholds.temp_validity_report`](@ref STREAM.Thresholds.temp_validity_report) does.
 """
 function solve_steady(
     ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, reltol=1e-6, kwargs...,
@@ -54,7 +59,42 @@ function solve_steady(
         mass_matrix=ModelingToolkit.calculate_massmatrix(ssys), sys=steady,
     )
     prob = SteadyStateProblem(f, residual.u0, residual.p)
-    return solve(prob, solver; abstol, reltol, _dynamic_kwargs(solver, abstol)..., kwargs...)
+    sol = solve(prob, solver; abstol, reltol, _dynamic_kwargs(solver, abstol)..., kwargs...)
+    return _checked(sol, ssys)
+end
+
+"""
+    _checked(sol, ssys) -> sol
+
+`sol`, after the check [`solve_steady`](@ref) and [`solve_transient`](@ref) make of a solution
+before returning it. One with a temperature outside the coolant's validity is returned with a
+warning, and with the return code `Failure` in place of a successful one. A solve that failed
+keeps its own code.
+"""
+function _checked(sol, ssys)
+    rows = Thresholds.temp_validity_report(sol, ssys)
+    isempty(rows) && return sol
+    _warn_outside_validity(rows)
+    SciMLBase.successful_retcode(sol) || return sol
+    return SciMLBase.solution_new_retcode(sol, ReturnCode.Failure)
+end
+
+"""
+    _warn_outside_validity(rows)
+
+Warn of `rows`, the rows of a
+[`Thresholds.temp_validity_report`](@ref STREAM.Thresholds.temp_validity_report), one per
+line.
+"""
+function _warn_outside_validity(rows)
+    lines = map(rows) do (; site, variable, cell, time, value, validity)
+        from = isnothing(time) ? "" : " from $time s"
+        T_min, T_max = validity
+        "$site.$variable[$cell] = $(round(value; sigdigits=5)) °C$from, " *
+        "outside $T_min to $T_max °C"
+    end
+    @warn "a coolant or film temperature is outside the range the coolant's properties " *
+          "hold over, so this solution is not a success:\n" * join(lines, "\n")
 end
 
 """
@@ -134,6 +174,11 @@ interpolant between them can stray well past the tolerance: a draining pool's le
 `SciMLBase.ODESolution`. Access time-dependent results via `sol[ssys.component.variable, :]`.
 Its parameters are a copy taken at the end of the run. What follows a state machine, such as
 `sol[ssys.pk.reactivity]`, keeps its values when the machine is reset or runs again.
+
+A solution with a channel's coolant or film temperature outside the coolant's
+[`validity`](@ref STREAM.Substances.validity) at a saved time is returned with the return code
+`Failure` and a warning, as [`solve_steady`](@ref) returns one. A run that a callback ended on
+purpose outside the range also comes back as `Failure`, not `Terminated`.
 """
 function solve_transient(
     ssys, op, t; solver=Rodas5P(), callbacks=nothing,
@@ -144,8 +189,9 @@ function solve_transient(
     init = isnothing(build_initializeprob) ? (;) : (; build_initializeprob)
     op = [op; _unset_arrays(ssys)]
     prob = ODEProblem(ssys, op, tspan; warn_initialize_determined=false, init...)
-    return _frozen(solve(prob, solver; saveat=t, callback=callbacks, initializealg,
+    sol = _frozen(solve(prob, solver; saveat=t, callback=callbacks, initializealg,
                          merge(values(kwargs), _saved_steps(prob, t, kwargs))...))
+    return _checked(sol, ssys)
 end
 
 """
