@@ -3,7 +3,7 @@
 
 Supertype for coolants. A concrete liquid implements the nine three-argument methods
 listed in `LIQUID_PROPERTIES`, each taking `(liquid, T, p)` with `T` in Celsius
-and `p` in Pa.
+and `p` in Pa, and may declare the temperatures its fits hold over with [`validity`](@ref).
 
 The correlations are plain arithmetic, so MTK traces straight through them and a component
 ends up with the property expression written out in its equations. Nothing is
@@ -95,6 +95,31 @@ const σ = surface_tension
 const hfg = latent_heat
 const β = thermal_expansion
 const Tsat = sat_temperature
+
+"""
+    validity(liquid) -> (T_min, T_max) or nothing
+
+The temperatures [°C] the property fits of `liquid` hold over, or `nothing` for a liquid that
+declares none, such as a [`Liquid`](@ref) of fixed values.
+
+Declaring a range does not change what the property functions return outside it.
+[`Thresholds.temp_validity_report`](@ref STREAM.Thresholds.temp_validity_report) lists where
+a solution left it. A new coolant declares its own with one method,
+`Substances.validity(::MoltenSalt) = (460.0, 700.0)`.
+
+# Examples
+```jldoctest
+julia> Substances.validity(H2O)
+(0.1, 350.0)
+
+julia> Substances.validity(D2O)
+(3.8, 300.0)
+
+julia> isnothing(Substances.validity(Substances.Liquid()))
+true
+```
+"""
+validity(::AbstractLiquid) = nothing
 
 for f in LIQUID_PROPERTIES
     f === :sat_temperature && continue

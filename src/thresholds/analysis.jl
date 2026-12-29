@@ -317,6 +317,105 @@ function cavitation(sol, orifices...)
 end
 
 """
+    temp_validity_report(sol, sys) -> Vector{NamedTuple}
+
+The channel temperatures of a solution that lie outside the coolant's
+[`validity`](@ref STREAM.Substances.validity).
+
+Two temperatures have to be inside it in every cell: the coolant's, `T`, and in a
+`ChannelAndContacts` the film's on each face, `T_film_left` and so on, midway between the wall
+and the coolant.
+
+The film is checked whatever heat transfer model the channel has. A model that reads no
+property there, such as a fixed coefficient or a correlation set to the bulk temperature, also
+fails when its film is outside the range. That takes a wall several hundred degrees above the
+coolant, where a single-phase result is not meaningful anyway.
+
+Two temperatures a channel reads properties at are not checked. The first cell reads `cₚ` at
+the temperature of the coolant entering the channel. A friction model with a heated-wall
+correction reads the viscosity at the wall.
+
+Only channels are checked, since other components do not record their coolant.
+
+[`solve_steady`](@ref STREAM.solve_steady) and [`solve_transient`](@ref STREAM.solve_transient)
+warn of every row, and return the solution with the return code `Failure`.
+
+# Arguments
+- `sol`: a steady (`NonlinearSolution`) or transient (`ODESolution`) solution
+- `sys`: the compiled model, for every channel in it, or a part of it, such as `ssys.ch`
+
+# Returns
+One `(site, variable, cell, time, value, validity)` per cell and variable that left the range:
+the channel's name, prefixed by the assemblies it sits in, the variable (`:T`, or
+`:T_film_left` and so on), the cell, the first saved time it was outside (`nothing` for a
+steady solution), its value then [°C], and the range. A value that is not a number counts as
+outside. Times and values are plain numbers, also for a solution that carries derivatives. An
+empty vector means that none left the range, or that no channel's coolant declares one.
+"""
+function temp_validity_report(sol, sys)
+    rows = @NamedTuple{
+        site::Symbol, variable::Symbol, cell::Int, time::Union{Float64,Nothing},
+        value::Float64, validity::NTuple{2,Float64},
+    }[]
+    transient = hasproperty(sol, :t)
+    for channel in _channels(sys), variable in _property_temperatures(channel)
+        limits = validity(coolant(channel))
+        isnothing(limits) && continue
+        T_min, T_max = limits
+        temperature = sol[getproperty(channel, variable)]
+        transient && (temperature = stack(temperature))   # [cell, saved time]
+        for (cell, history) in enumerate(eachrow(temperature))
+            k = findfirst(T -> !(T_min <= T <= T_max), history)
+            isnothing(k) && continue
+            time = transient ? SciMLBase.value(sol.t[k]) : nothing
+            value = SciMLBase.value(history[k])
+            push!(rows, (; site=nameof(channel), variable, cell, time, value, validity=limits))
+        end
+    end
+    return rows
+end
+
+"""
+    _property_temperatures(channel) -> Vector{Symbol}
+
+The variables of `channel` whose temperatures have to be inside the coolant's validity: its
+coolant temperature, and the film temperature of each face if it has them.
+"""
+function _property_temperatures(channel)
+    films = [Symbol(:T_film_, face) for face in keys(duct(channel).heated)]
+    return [:T; filter(film -> hasproperty(channel, film), films)]
+end
+
+"""
+    _channels(sys) -> Vector
+
+Every channel in `sys`, a compiled model or a part of one, at any depth.
+
+`mtkcompile` flattens a model, so a compiled one lists no parts to look for channels in. The
+model as it was before compilation does, and the compiled one keeps it as its parent.
+"""
+function _channels(sys)
+    composed = sys
+    while !isnothing(ModelingToolkit.get_parent(composed))
+        composed = ModelingToolkit.get_parent(composed)
+    end
+    return _channels_within(composed)
+end
+
+"""
+    _channels_within(part) -> Vector
+
+`part` itself if it is a channel, and otherwise the channels among its own parts, at any depth.
+A channel is recognised by the coolant it recorded when it was built. Each is named by its path
+from the whole model, so its variables index a solution.
+"""
+function _channels_within(part)
+    isnothing(ModelingToolkit.getmetadata(part, _CoolantKey, nothing)) || return [part]
+    names = nameof.(ModelingToolkit.get_systems(part))
+    return reduce(vcat, [_channels_within(getproperty(part, name)) for name in names]; init=[])
+end
+
+"""
     chfr(chf_fn; face=:max) -> Function
 
 Factory that returns a CHF ratio (CHFR) closure, dividing by the heat flux on one face or the

@@ -499,13 +499,13 @@ end
     end
 
     @testset "step reactivity with temperature feedback" begin
-        # After step insertion: power rises (P_max > P0) then feedback damps
-        # the excursion (P[end] < P_max). The weak feedback turns the power over about
-        # 25 s after the step, so the run is a minute.
+        # After the step the power jumps and climbs, and the feedback turns it over about a
+        # second later: the power falls back towards the level where the feedback cancels
+        # the step.
         P0 = 1.0
         t_step = 0.5
         delta_rho = 0.003   # 0.003 > beta/2; strong enough for visible prompt rise
-        alpha = -1e-4       # weak negative feedback
+        alpha = -1e-3       # keeps the temperatures inside the coolant's validity
 
         # ReactivityController.input_reactivity has signature (state, t_state, t) -> Float64.
         step_fn = (state, t_state, t) -> (t >= t_step ? delta_rho : 0.0)
