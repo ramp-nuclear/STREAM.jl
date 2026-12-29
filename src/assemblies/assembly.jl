@@ -50,10 +50,10 @@ compile the result and assign it to `name`, a system named `name`.
 
 Each line of the block is one of:
 
-- an assignment, `pump = Pump(3.0e4)`. When the function called takes a `name` keyword it
-  gets `name=:pump`, as `@named` gives it, unless the call has a `name` of its own. Any other
-  assignment, such as `geom = Duct(...)`, runs as written. The variable is set in the scope
-  around the block, so `pump` can be used after it.
+- an assignment, `pump = Pump(3.0e4)`. When the function called takes a `name` keyword, the
+  line runs as `@named pump = Pump(3.0e4)`, and `r[1:3] = Resistor(1.0e3)` builds `r_1` to
+  `r_3`. Any other assignment, such as `geom = Duct(...)`, runs as written. The variable is
+  set in the scope around the block, so `pump` can be used after it.
 - a connection: an equation, a broadcast equation, or a call that returns equations, such as
   `inseries(...)` or `pump.inlet.p ~ 1.0e5`.
 - a system, or a vector or tuple of systems, on its own, to put it in the model.
@@ -138,28 +138,40 @@ end
 """
     _auto_named(ex) -> Expr
 
-The assignment `x = f(args...)` rewritten to call `f` through [`_named_call`](@ref), which
-passes `name=:x` when `f` takes it. Any other assignment is returned as is.
+The assignment `x = f(args...)` or `x[1:3] = f(args...)` rewritten to go through MTK's
+`@named` when `f` has a method for `args` that takes a `name` keyword, and to run as written
+otherwise. Any other assignment is returned as is.
 """
 function _auto_named(ex)
     lhs, rhs = ex.args
-    (lhs isa Symbol && Meta.isexpr(rhs, :call)) || return ex
+    # `r[1:3] = ...` makes an array of components, and `rs[i] = ...` sets an element of one.
+    isarray = Meta.isexpr(lhs, :ref, 2) && Meta.isexpr(last(lhs.args), :call) &&
+              first(last(lhs.args).args) === :(:)
+    ((lhs isa Symbol || isarray) && Meta.isexpr(rhs, :call)) || return ex
     f, args... = rhs.args
-    iskeywords(a) = Meta.isexpr(a, :parameters)
-    return :($lhs = $(Expr(:call, _named_call, filter(iskeywords, args)..., f,
-                           QuoteNode(lhs), filter(!iskeywords, args)...)))
+    keywords = mapreduce(_keywords, vcat, args; init=[])
+    positional = filter(a -> !Meta.isexpr(a, (:parameters, :kw)), args)
+    # Bound first, so that the arguments run once and `hasmethod` can see their types.
+    values = gensym(:args)
+    call = Expr(:call, f, Expr(:parameters, keywords...), :($values...))
+    return quote
+        $values = ($(positional...),)
+        if $hasmethod($f, $typeof($values), (:name,))
+            $ModelingToolkit.@named $lhs = $call
+        else
+            $lhs = $call
+        end
+    end
 end
 
 """
-    _named_call(f, default, args...; name=default, kwargs...)
+    _keywords(arg) -> Vector
 
-`f(args...; kwargs..., name)` when `f` has a method for `args` that takes a `name` keyword,
-and `f(args...; kwargs...)` otherwise.
+The keywords in `arg`, one argument of a call expression: those after its `;`, or a single
+`key=value` before it.
 """
-function _named_call(f, default, args...; name=default, kwargs...)
-    hasmethod(f, typeof(args), (:name,)) || return f(args...; kwargs...)
-    return f(args...; kwargs..., name)
-end
+_keywords(arg) =
+    Meta.isexpr(arg, :parameters) ? arg.args : Meta.isexpr(arg, :kw) ? [arg] : []
 
 """
     _add_built!(parts, x)
@@ -209,19 +221,45 @@ system that is none of these. A system built with ports and left unconnected giv
 function _block_components(parts, in_scope, connected)
     own = [parts.built; parts.listed]
     outside = mapreduce(_systems, vcat, filter(_holds_systems, in_scope); init=Any[])
+    known = [own; outside]
     used = filter(s -> nameof(s) in connected && !(nameof(s) in nameof.(own)), outside)
-    components = _outermost([own; used], [own; outside])
-    missing_names = setdiff(connected, nameof.(components))
-    isempty(missing_names) || throw(ArgumentError(
-        "the connections use $(join(missing_names, ", ")), which is not in the model. " *
-        "Connect a system that is part of another through that one, as `rods.cac`, and " *
-        "put a system the connections reach only through its parts on a line of its own"))
+    components = _outermost([own; used], known)
+    for name in setdiff(connected, nameof.(components))
+        place = _whereabouts(name, known)
+        throw(ArgumentError("the connections use `$name`, which is $place"))
+    end
     for s in components
         listed = any(l -> l === s, parts.listed)
         listed || nameof(s) in connected || !_has_ports(s) ||
             @warn "`$(nameof(s))` has ports, and no connection uses it"
     end
     return components
+end
+
+"""
+    _whereabouts(name, known) -> String
+
+The end of the error for a connection to the system `name` outside the model: the path to
+connect instead, when it is part of another system in `known`, or how to put it in the model.
+"""
+function _whereabouts(name, known)
+    for s in filter(s -> nameof(s) === name, known), top in _outermost(known, known)
+        path = _path_to(s, top)
+        isnothing(path) || return "part of `$(nameof(top))`; write `$path`"
+    end
+    return "not in the model; put it on a line of its own"
+end
+
+"""
+    _path_to(target, system) -> Union{String,Nothing}
+
+How to reach `target` from `system`, such as `"rods.cac"`, or `nothing` if it is not a part.
+"""
+function _path_to(target, system)
+    for part in ModelingToolkit.get_systems(system)
+        path = part === target ? string(nameof(part)) : _path_to(target, part)
+        isnothing(path) || return "$(nameof(system)).$path"
+    end
 end
 
 """
@@ -237,7 +275,7 @@ function _outermost(systems, known)
         collect_parts!(part)
     end
     foreach(collect_parts!, known)
-    isview(s) = occursin(ModelingToolkit.NAMESPACE_SEPARATOR, string(nameof(s)))
+    isview(s) = length(ModelingToolkit.namespace_hierarchy(nameof(s))) > 1
     return filter(s -> !isview(s) && !(objectid(s) in parts), unique(objectid, systems))
 end
 
@@ -249,24 +287,24 @@ _has_ports(s) = any(ModelingToolkit.isconnector, ModelingToolkit.get_systems(s))
 The names of the top-level systems the equations use: `rods` for `rods.cac.inlet.p`.
 """
 function _connected_names(connections)
-    paths = mapreduce(_paths, vcat, connections; init=String[])
-    split_paths = split.(paths, ModelingToolkit.NAMESPACE_SEPARATOR)
+    names = mapreduce(_used_names, vcat, connections; init=Symbol[])
+    paths = ModelingToolkit.namespace_hierarchy.(names)
     # A name with no parent is a variable or parameter of the model itself.
-    return Set(Symbol(first(p)) for p in split_paths if length(p) > 1)
+    return Set(first(p) for p in paths if length(p) > 1)
 end
 
 """
-    _paths(eq) -> Vector{String}
+    _used_names(eq) -> Vector{Symbol}
 
 The namespaced name of every connector `eq` joins, or of every variable it holds.
 """
-function _paths(eq)
+function _used_names(eq)
     rhs = ModelingToolkit.Symbolics.value(eq.rhs)
-    rhs isa ModelingToolkit.Connection && return string.(nameof.(rhs.systems))
+    rhs isa ModelingToolkit.Connection && return collect(Symbol, nameof.(rhs.systems))
     # Look through operators, so that `D(tank.L)` gives `tank.L`.
     is_atomic = ModelingToolkit.OperatorIsAtomic{Nothing}()
     variables = ModelingToolkit.Symbolics.search_variables(eq; is_atomic)
-    return String[string(ModelingToolkit.getname(v)) for v in variables]
+    return Symbol[ModelingToolkit.getname(v) for v in variables]
 end
 
 """
@@ -301,10 +339,8 @@ _holds_systems(x) = x isa ModelingToolkit.AbstractSystem ||
 
 Whether `x` is an equation, a symbolic array of them, or a collection holding only those.
 """
-_holds_equations(::Equation) = true
-_holds_equations(::ModelingToolkit.Symbolics.Arr) = true
-_holds_equations(x::Union{AbstractArray,Tuple}) = all(_holds_equations, x)
-_holds_equations(_) = false
+_holds_equations(x) = x isa Union{Equation,ModelingToolkit.Symbolics.Arr} ||
+    (x isa Union{AbstractArray,Tuple} && all(_holds_equations, x))
 
 """
     _flat(xs...) -> Vector{Equation}

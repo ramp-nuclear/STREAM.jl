@@ -660,6 +660,59 @@ end
     @test geom isa Duct              # a function that takes no name is called as written
 end
 
+@testset "@assembly passes a symbol to a component as @named does" begin
+    @parameters h
+    @assembly loop begin
+        pump = Pump(3.0e4)
+        hx = HeatExchanger(40.0)
+        hot = Channel(; n=2, geometry=Duct(0.6, Circular(0.01)), h)
+        cold = Channel(n=2, geometry=Duct(0.6, Circular(0.01)), h=2h)
+        inseries(pump, hx, hot, cold, pump)
+        pump.inlet.p ~ 1.0e5
+        hot.T_wall_outer .~ 100.0
+        cold.T_wall_outer .~ 20.0
+    end
+    # One parameter of the model, not a copy in each channel.
+    @test filter(endswith("h"), string.(parameters(loop))) == ["h"]
+end
+
+@testset "@assembly runs the arguments of a component once" begin
+    calls = Ref(0)
+    resistance() = (calls[] += 1; 1.0e3)
+    @assembly loop begin
+        pump = Pump(1.0e4)
+        hx = HeatExchanger(40.0)
+        r = Resistor(resistance())
+        inseries(pump, hx, r, pump)
+        pump.inlet.p ~ 1.0e5
+    end
+    @test calls[] == 1
+end
+
+@testset "@assembly builds an array of components" begin
+    @assembly loop begin
+        pump = Pump(1.0e4)
+        hx = HeatExchanger(40.0)
+        r[1:3] = Resistor(1.0e3)
+        inseries(pump, hx)
+        inparallel(hx, r, pump)
+        pump.inlet.p ~ 1.0e5
+    end
+    @test nameof.(r) == [:r_1, :r_2, :r_3]
+    @test _parts(loop) == Set(["pump", "hx", "r_1", "r_2", "r_3"])
+    # An index that is not a range sets an element, as written.
+    rs = Vector{System}(undef, 2)
+    @assembly loop begin
+        for i in 1:2
+            rs[i] = Resistor(1.0e3; name=Symbol(:s, i))
+        end
+        inseries(pump, hx)
+        inparallel(hx, rs, pump)
+        pump.inlet.p ~ 1.0e5
+    end
+    @test _parts(loop) == Set(["pump", "hx", "s1", "s2"])
+end
+
 @testset "@assembly compiles the model assembly and mtkcompile give" begin
     @assembly loop begin
         pump = Pump(3.0e4)
@@ -719,10 +772,28 @@ end
     end
     @test _parts(loop) == Set(["rods", "pump", "hx"])
     # Joining the channel itself would leave the plate out of the loop.
-    @test_throws r"use cac, which is not in the model" @assembly loop begin
+    @test_throws r"use `cac`, which is part of `rods`; write `rods.cac`" @assembly loop begin
         inseries(pump, hx, cac, pump)
         pump.inlet.p ~ 1.0e5
         rods
+    end
+    # The path goes through every system the channel is in.
+    @named core = assembly(rods.fuel.power ~ 1.0e3, rods)
+    @test_throws r"part of `core`; write `core.rods.cac`" @assembly loop begin
+        inseries(pump, hx, cac, pump)
+        pump.inlet.p ~ 1.0e5
+        core
+    end
+end
+
+@testset "@assembly names a system its connections reach only through a part" begin
+    @named rods = symmetric_plate(_fa_cac(:cac), _fa_hd(:fuel))
+    channel = rods.cac
+    @test_throws r"use `rods`, which is not in the model; put it on a line" @assembly loop begin
+        pump = Pump(3.0e4)
+        hx = HeatExchanger(40.0)
+        inseries(pump, hx, channel, pump)
+        pump.inlet.p ~ 1.0e5
     end
 end
 

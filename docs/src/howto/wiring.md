@@ -127,7 +127,26 @@ sys = mtkcompile(loop)
 nothing # hide
 ```
 
-In a block, each is written once:
+`@named` also takes a block, and returns the components it named, so they need no second
+list. `@mtkcompile` names the model and compiles it:
+
+```@example wiring
+using ModelingToolkit: @mtkcompile
+
+components = @named begin
+    pump = Pump(1.0e4)
+    hx = HeatExchanger(40.0)
+    pipe = Resistor(1.0e3)
+end
+connections = [
+    inseries(pump, hx, pipe, pump),
+    pump.inlet.p ~ 1.0e5,
+]
+@mtkcompile sys = assembly(connections, components...)
+nothing # hide
+```
+
+With `@assembly`, the connections go in the same block:
 
 ```@example wiring
 @assembly sys begin
@@ -141,27 +160,30 @@ nothing # hide
 ```
 
 Go step by step to look at the model before it is compiled, or to compose it into a larger
-one. Use the block when a model has many components, where leaving one out of the list is
-easy.
+one. Use the block to keep a model in one place: components built elsewhere join when a
+connection uses them, and one that nothing connects gives a warning.
 
 The model a block builds is every component built in it, and every component built before it
 that a connection uses. A few cases need care:
 
-- **A component reached only through its parts.** Where the connections use only
-  `channel = plate.ch`, they do not mention `plate`, so put `plate` on a line of its own. The
-  error names the system that is missing.
 - **A component used to build another.** After `plate = symmetric_plate(ch, fuel)`, the
-  channel is part of the plate. Connect `plate.ch`, not `ch`.
+  channel is part of the plate. Connect `plate.ch`, not `ch`. The error for `ch` gives the
+  path to write.
+- **A component reached through a variable.** The block finds `plate` where a line says
+  `plate.ch`. If the lines use only `channel = plate.ch`, set before the block, put `plate`
+  on a line of its own.
 - **A component connected to nothing.** It stays in the model, so a point kinetics can be
   solved beside a loop. If it has ports, a forgotten connection is likelier, and there is a
   warning. A line with the component's name on its own says it is meant, and silences it.
 - **A line that is not part of the model**, such as `push!(machine, transition)`, is an
   error. Put it before or after the block.
 
-Connections can also sit in a `for` loop or an `if` in the block. A component built in a loop
-needs a name of its own: `r = Resistor(1.0e3; name=Symbol(:r, i))`. Keywords after `end` go to
-`assembly` (`parameters`, `t`) or to `mtkcompile` (any other, such as
-`fully_determined=false`).
+`r[1:3] = Resistor(1.0e3)` builds `r_1`, `r_2` and `r_3`, and `r` is the vector of them, in a
+block as with `@named`. Lines can also sit in a `for` loop or an `if`. A component built in a
+loop needs a name of its own: `r = Resistor(1.0e3; name=Symbol(:r, i))`.
+
+Keywords after `end` go to `assembly` (`parameters`, `t`) or to `mtkcompile` (any other, such
+as `fully_determined=false`).
 
 ## Fixing the pressure
 
