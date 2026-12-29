@@ -66,3 +66,13 @@ end
 
 _pairs(p::Pair) = Pair[p]
 _pairs(ps) = collect(Pair, ps)
+
+"""
+    _values_text(values) -> String
+
+The values of a parameter, or the ends of them and how many there are past eight.
+"""
+function _values_text(values)
+    length(values) > 8 || return join(_number.(values), ", ")
+    return "$(_number(first(values))) to $(_number(last(values))), $(length(values)) values"
+end

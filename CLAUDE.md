@@ -176,8 +176,9 @@ src/
   studies/
     labels.jl               # Label, and how keys and numbers are named and printed
     limits.jl               # Limit, at_least, at_most, issafe
-    sweep.jl                # Sweep, sweep, holes and merge
-    answers.jl              # how a case is read; profile, collapse, field and their tables
+    sweep.jl                # Sweep, sweep, holes and merge; a transient as a study of its time
+    answers.jl              # how a case is read; a study taken over a parameter; profile,
+                            # collapse, field and their tables
     required.jl             # required, binding, crossings
     drawing.jl              # Look, and the names the Makie extension gives methods to
 ext/
