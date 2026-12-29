@@ -62,6 +62,10 @@ end
 
 At a fixed pump head, a wider gap lets more water through, and the outlet runs cooler.
 
+To scan several parameters at once and find where a limit is met, hand them to
+[`sweep`](@ref STREAM.Studies.sweep), as [A parameter study](../tutorials/10_parameter_study.md)
+does. [Ask your own question of a study](study_questions.md) sweeps this gap.
+
 ## Other parameters
 
 Not every input needs a knob. A component's own parameters, such as a pump's head

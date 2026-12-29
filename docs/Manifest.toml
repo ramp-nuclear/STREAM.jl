@@ -2793,10 +2793,11 @@ deps = ["DelimitedFiles", "ForwardDiff", "LinearAlgebra", "ModelingToolkit", "Or
 path = ".."
 uuid = "49562357-9609-405b-b96f-716d2939d241"
 version = "0.1.0"
-weakdeps = ["Distributions", "Measurements"]
+weakdeps = ["Distributions", "Makie", "Measurements"]
 
     [deps.STREAM.extensions]
     STREAMDistributionsExt = "Distributions"
+    STREAMMakieExt = "Makie"
     STREAMMeasurementsExt = "Measurements"
 
 [[deps.SciMLBase]]

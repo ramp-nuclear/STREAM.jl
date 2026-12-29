@@ -2,7 +2,7 @@
 
 julia_version = "1.13.3"
 manifest_format = "2.1"
-project_hash = "61f33d2925c7f12cf8712f7975dfe443dff0b35c"
+project_hash = "1908d7fb99be2613d8a561833ee2717b33e599bf"
 
 [[deps.ADTypes]]
 deps = ["PrecompileTools"]
@@ -1611,10 +1611,12 @@ version = "0.1.0"
 
     [deps.STREAM.extensions]
     STREAMDistributionsExt = "Distributions"
+    STREAMMakieExt = "Makie"
     STREAMMeasurementsExt = "Measurements"
 
     [deps.STREAM.weakdeps]
     Distributions = "31c24e10-a181-5473-b8eb-7969acd0382f"
+    Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
     Measurements = "eff96d63-e80a-5855-80a2-b1b0885c5ab7"
 
 [[deps.SciMLBase]]

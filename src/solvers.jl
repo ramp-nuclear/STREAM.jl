@@ -1,5 +1,6 @@
 """
-    solve_steady(ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, reltol=1e-6) -> SciMLSolution
+    solve_steady(ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, reltol=1e-6,
+                 kwargs...) -> SciMLSolution
 
 Solve a compiled system to steady state, with every callable forcing evaluated at the time `t`.
 
@@ -30,6 +31,7 @@ An operating point is ModelingToolkit's single map over both unknowns and parame
   `DynamicSS(alg)`
 - `abstol`: absolute tolerance (default 1e-8)
 - `reltol`: relative tolerance (default 1e-6)
+- `kwargs...`: forwarded to `solve`, such as `maxiters` to bound a solve that may not converge
 
 # Returns
 A steady-state solution. Index it with the variables of `ssys`, `sol[ssys.component.variable]`,
@@ -40,7 +42,9 @@ A solution with a channel's coolant or film temperature outside the coolant's
 a warning lists where, as
 [`Thresholds.temp_validity_report`](@ref STREAM.Thresholds.temp_validity_report) does.
 """
-function solve_steady(ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, reltol=1e-6)
+function solve_steady(
+    ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, reltol=1e-6, kwargs...,
+)
     steady = ModelingToolkit.NonlinearSystem(ssys; bind_iv=false)
     # Without initialization: for a system whose unknowns are all observed, MTK's
     # initialization refers to variables it does not define.
@@ -55,7 +59,7 @@ function solve_steady(ssys, op=Pair[]; t=0.0, solver=nothing, abstol=1e-8, relto
         mass_matrix=ModelingToolkit.calculate_massmatrix(ssys), sys=steady,
     )
     prob = SteadyStateProblem(f, residual.u0, residual.p)
-    sol = solve(prob, solver; abstol, reltol, _dynamic_kwargs(solver, abstol)...)
+    sol = solve(prob, solver; abstol, reltol, _dynamic_kwargs(solver, abstol)..., kwargs...)
     return _checked(sol, ssys)
 end
 
@@ -168,6 +172,8 @@ interpolant between them can stray well past the tolerance: a draining pool's le
 
 # Returns
 `SciMLBase.ODESolution`. Access time-dependent results via `sol[ssys.component.variable, :]`.
+Its parameters are a copy taken at the end of the run. What follows a state machine, such as
+`sol[ssys.pk.reactivity]`, keeps its values when the machine is reset or runs again.
 
 A solution with a channel's coolant or film temperature outside the coolant's
 [`validity`](@ref STREAM.Substances.validity) at a saved time is returned with the return code
@@ -183,9 +189,27 @@ function solve_transient(
     init = isnothing(build_initializeprob) ? (;) : (; build_initializeprob)
     op = [op; _unset_arrays(ssys)]
     prob = ODEProblem(ssys, op, tspan; warn_initialize_determined=false, init...)
-    sol = solve(prob, solver; saveat=t, callback=callbacks, initializealg,
-                merge(values(kwargs), _saved_steps(prob, t, kwargs))...)
+    sol = _frozen(solve(prob, solver; saveat=t, callback=callbacks, initializealg,
+                         merge(values(kwargs), _saved_steps(prob, t, kwargs))...))
     return _checked(sol, ssys)
+end
+
+"""
+    _frozen(sol::ODESolution) -> ODESolution
+
+`sol` with a copy of its parameters, a [`StateMachine`](@ref STREAM.Components.StateMachine)
+a callable one follows included.
+
+A solution computes an observed quantity, such as `sol[pk.reactivity]`, from its parameters
+each time it is indexed. The copy holds the machine as the run left it, so the values stay
+those of the run when the machine is reset or runs again.
+"""
+function _frozen(sol::SciMLBase.ODESolution)
+    # The parameters are the one part of `sol` that a later run changes, through a machine they
+    # hold. `discretes` holds the same object, so the two are copied together.
+    p, discretes = deepcopy((sol.prob.p, sol.discretes))
+    sol = SciMLBase.@set sol.prob.p = p
+    return SciMLBase.@set sol.discretes = discretes
 end
 
 """

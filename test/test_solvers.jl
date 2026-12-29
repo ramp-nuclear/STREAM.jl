@@ -31,6 +31,10 @@ using STREAM.Components
         @test sol[ssys.ch.inlet.ṁ] > 0     # positive mass flow
     end
 
+    @testset "maxiters bounds a steady solve" begin
+        @test solve_steady(build_loop(); maxiters=2).retcode == ReturnCode.MaxIters
+    end
+
     @testset "solve_transient returns time-series (callable T_wall step)" begin
         # Step-change: T_wall jumps from 100.0 to 120.0 at t=10s via callable.
         T_inlet = 40.0
