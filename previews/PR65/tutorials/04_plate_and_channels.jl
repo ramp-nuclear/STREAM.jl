@@ -1,9 +1,9 @@
 using STREAM
 using STREAM.Components: Pump, HeatExchanger, HeatDiffusion, Slab, ChannelAndContacts
-using STREAM.Assemblies: symmetric_plate
+using STREAM.Assemblies: inseries, symmetric_plate
 using STREAM.Thresholds
 using STREAM.Utilities: cosine_shape
-using ModelingToolkit: @named
+using ModelingToolkit: @named, mtkcompile
 
 L = 0.6                  # heated length [m]
 n = 20                   # axial cells
@@ -29,12 +29,11 @@ shape = repeat(cosine_shape(z_edges, 1.4) ./ nx, 1, nx)
 
 @named cell = symmetric_plate(ch, fuel);
 
-@assembly sys begin
-    pump = Pump(; ṁ0=ṁ)
-    hx = HeatExchanger(T_in)
-    pump --> hx --> cell.ch --> pump
-    pump.outlet.p ~ p_in
-end
+@named pump = Pump(; ṁ0=ṁ)
+@named hx = HeatExchanger(T_in)
+connections = [inseries(pump, hx, cell.ch, pump), pump.outlet.p ~ p_in]
+@named loop = assembly(connections, pump, hx, cell)
+sys = mtkcompile(loop)
 sol = solve_steady(sys)
 sol.retcode
 
