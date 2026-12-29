@@ -115,7 +115,7 @@ end
     @assembly ssys begin
         pump = Pump(3.0e4)
         bc = HeatExchanger(40.0)
-        inseries(pump, bc, rods.cac, pump)
+        pump --> bc --> rods.cac --> pump
         pump.inlet.p ~ 1.0e5
     end
     @test ssys isa ModelingToolkit.AbstractSystem
@@ -131,7 +131,7 @@ end
     @assembly ssys begin
         pump = Pump(3.0e4)
         bc = HeatExchanger(40.0)
-        inseries(pump, bc, rods.cac, pump)
+        pump --> bc --> rods.cac --> pump
         pump.inlet.p ~ 1.0e5
     end
     @test ssys isa ModelingToolkit.AbstractSystem
@@ -146,7 +146,7 @@ end
     @assembly ssys begin
         pump = Pump(3.0e4)
         bc = HeatExchanger(40.0)
-        inseries(pump, bc, rods.cac, pump)
+        pump --> bc --> rods.cac --> pump
         pump.inlet.p ~ 1.0e5
     end
     @test ssys isa ModelingToolkit.AbstractSystem
@@ -179,9 +179,9 @@ end
         bc_l = HeatExchanger(40.0)
         pump_r = Pump(3.0e4)
         bc_r = HeatExchanger(40.0)
-        inseries(pump_l, bc_l, pl.ch_left, pump_l)
+        pump_l --> bc_l --> pl.ch_left --> pump_l
         pump_l.inlet.p ~ 1.0e5
-        inseries(pump_r, bc_r, pl.ch_right, pump_r)
+        pump_r --> bc_r --> pl.ch_right --> pump_r
         pump_r.inlet.p ~ 1.0e5
     end
     sol = solve_steady(ssys)
@@ -232,7 +232,7 @@ function _build_osc_loop(side::Symbol, name_suffix)
     @assembly ssys begin
         pump = Pump(3.0e4)
         bc = HeatExchanger(40.0)
-        inseries(pump, bc, osc.cac, pump)
+        pump --> bc --> osc.cac --> pump
         pump.inlet.p ~ 1.0e5
     end
     sol = solve_steady(ssys)
@@ -304,7 +304,7 @@ end
     @assembly ssys begin
         pump = Pump(3.0e4)
         bc = HeatExchanger(40.0)
-        inseries(pump, bc, scc.cac, pump)
+        pump --> bc --> scc.cac --> pump
         pump.inlet.p ~ 1.0e5
     end
     @test ssys isa ModelingToolkit.AbstractSystem
@@ -318,7 +318,7 @@ end
     @assembly ssys begin
         pump = Pump(3.0e4)
         bc = HeatExchanger(40.0)
-        inseries(pump, bc, scc.cac, pump)
+        pump --> bc --> scc.cac --> pump
         pump.inlet.p ~ 1.0e5
     end
     @test ssys isa ModelingToolkit.AbstractSystem
@@ -339,7 +339,7 @@ end
     @assembly ssys begin
         pump = Pump(3.0e4)
         bc = HeatExchanger(40.0)
-        inseries(pump, bc, scc.cac, pump)
+        pump --> bc --> scc.cac --> pump
         pump.inlet.p ~ 1.0e5
     end
     sol = solve_steady(ssys)
@@ -369,7 +369,7 @@ end
     @assembly ssys begin
         pump = Pump(3.0e4)
         bc = HeatExchanger(40.0)
-        inseries(pump, bc, p1.cac, p2.cac, pump)
+        pump --> bc --> p1.cac --> p2.cac --> pump
         pump.inlet.p ~ 1.0e5
     end
     @test ssys isa ModelingToolkit.AbstractSystem
@@ -497,7 +497,7 @@ _fa_pair(left, right) = (left, :thermal_right) => (right, :thermal_left)
     @assembly ssys begin
         pump = Pump(3.0e4)
         bc = HeatExchanger(40.0)
-        inseries(pump, bc, asm.c1, asm.c2, asm.c3, pump)
+        pump --> bc --> asm.c1 --> asm.c2 --> asm.c3 --> pump
         pump.inlet.p ~ 1.0e5
     end
     sol = solve_steady(ssys)
@@ -534,7 +534,7 @@ end
     @assembly ssys begin
         pump = Pump(3.0e4)
         bc = HeatExchanger(40.0)
-        inseries(pump, bc, asm.c1, asm.c2, asm.c3, pump)
+        pump --> bc --> asm.c1 --> asm.c2 --> asm.c3 --> pump
         pump.inlet.p ~ 1.0e5
     end
     sol = solve_steady(ssys)
@@ -596,7 +596,7 @@ end
             hx = HeatExchanger(40.0)
             ch = Channel(; n=n, geometry=geom, g=0.0, h=5000.0)
             branch = copies === nothing ? (ch,) : weighted(copies, ch; name=:core)
-            inseries(pump, hx, branch..., pump)
+            pump --> hx --> branch... --> pump
             pump.inlet.p ~ 1.0e5
             ch.T_wall_outer .~ 100.0
         end
@@ -650,7 +650,7 @@ end
         pump = Pump(3.0e4)
         cooler = HeatExchanger(40.0; name=:hx)
         ch = Channel(; n=10, geometry=geom, h=5000.0)
-        inseries(pump, cooler, ch, pump)
+        pump --> cooler --> ch --> pump
         pump.inlet.p ~ 1.0e5
         ch.T_wall_outer .~ 100.0
     end
@@ -667,7 +667,7 @@ end
         hx = HeatExchanger(40.0)
         hot = Channel(; n=2, geometry=Duct(0.6, Circular(0.01)), h)
         cold = Channel(n=2, geometry=Duct(0.6, Circular(0.01)), h=2h)
-        inseries(pump, hx, hot, cold, pump)
+        pump --> hx --> hot --> cold --> pump
         pump.inlet.p ~ 1.0e5
         hot.T_wall_outer .~ 100.0
         cold.T_wall_outer .~ 20.0
@@ -683,7 +683,7 @@ end
         pump = Pump(1.0e4)
         hx = HeatExchanger(40.0)
         r = Resistor(resistance())
-        inseries(pump, hx, r, pump)
+        pump --> hx --> r --> pump
         pump.inlet.p ~ 1.0e5
     end
     @test calls[] == 1
@@ -694,7 +694,7 @@ end
         pump = Pump(1.0e4)
         hx = HeatExchanger(40.0)
         r[1:3] = Resistor(1.0e3)
-        inseries(pump, hx)
+        pump --> hx
         inparallel(hx, r, pump)
         pump.inlet.p ~ 1.0e5
     end
@@ -706,7 +706,7 @@ end
         for i in 1:2
             rs[i] = Resistor(1.0e3; name=Symbol(:s, i))
         end
-        inseries(pump, hx)
+        pump --> hx
         inparallel(hx, rs, pump)
         pump.inlet.p ~ 1.0e5
     end
@@ -718,7 +718,7 @@ end
         pump = Pump(3.0e4)
         hx = HeatExchanger(40.0)
         ch = Channel(; n=10, geometry=Duct(0.6, Circular(0.01)), h=5000.0)
-        inseries(pump, hx, ch, pump)
+        pump --> hx --> ch --> pump
         pump.inlet.p ~ 1.0e5
         ch.T_wall_outer .~ 100.0
     end
@@ -737,7 +737,7 @@ end
     paths = [weighted(2, r; name=Symbol(:w, i)) for (i, r) in enumerate(rs[1:2])]
     @assembly loop begin
         pump = Pump(1.0e4)
-        inseries(pump, hx)
+        pump --> hx
         inparallel(hx, paths, pump)
         pump.inlet.p ~ 1.0e5
     end
@@ -745,7 +745,7 @@ end
     @test _parts(loop) == Set(["pump"; "hx"; "r1"; "r2"; weights])
     @assembly single begin
         pump = Pump(1.0e4)
-        inseries(pump, hx, rs[1], pump)   # the block reads all of `rs` and uses one
+        pump --> hx --> rs[1] --> pump   # the block reads all of `rs` and uses one
         pump.inlet.p ~ 1.0e5
     end
     @test _parts(single) == Set(["pump", "hx", "r1"])
@@ -767,20 +767,20 @@ end
         rods = symmetric_plate(cac, fuel)
         pump = Pump(3.0e4)
         hx = HeatExchanger(40.0)
-        inseries(pump, hx, rods.cac, pump)
+        pump --> hx --> rods.cac --> pump
         pump.inlet.p ~ 1.0e5
     end
     @test _parts(loop) == Set(["rods", "pump", "hx"])
     # Joining the channel itself would leave the plate out of the loop.
     @test_throws r"use `cac`, which is part of `rods`; write `rods.cac`" @assembly loop begin
-        inseries(pump, hx, cac, pump)
+        pump --> hx --> cac --> pump
         pump.inlet.p ~ 1.0e5
         rods
     end
     # The path goes through every system the channel is in.
     @named core = assembly(rods.fuel.power ~ 1.0e3, rods)
     @test_throws r"part of `core`; write `core.rods.cac`" @assembly loop begin
-        inseries(pump, hx, cac, pump)
+        pump --> hx --> cac --> pump
         pump.inlet.p ~ 1.0e5
         core
     end
@@ -792,7 +792,7 @@ end
     @test_throws r"use `rods`, which is not in the model; put it on a line" @assembly loop begin
         pump = Pump(3.0e4)
         hx = HeatExchanger(40.0)
-        inseries(pump, hx, channel, pump)
+        pump --> hx --> channel --> pump
         pump.inlet.p ~ 1.0e5
     end
 end
@@ -802,11 +802,11 @@ end
     @assembly loop begin
         pump = Pump(1.0e4)
         hx = HeatExchanger(40.0)
-        inseries(pump, hx)
+        pump --> hx
         for i in 1:3
             i == 2 && continue
             r = Resistor(1.0e3; name=Symbol(:r, i))
-            inseries(hx, r, pump)
+            hx --> r --> pump
         end
         if low
             @. pump.inlet.p ~ 1.0e5
@@ -825,7 +825,7 @@ end
         pump = Pump(1.0e4)
         hx = HeatExchanger(40.0)
         r = Resistor(1.0e3)
-        inseries(pump, hx, r, pump)
+        pump --> hx --> r --> pump
         pump.inlet.p ~ 1.0e5
     end
     @test _parts(sys) == Set(["pk", "pump", "hx", "r"])
@@ -846,7 +846,7 @@ end
         pump = Pump(1.0e4)
         hx = HeatExchanger(40.0)
         r = Resistor(1.0e3)
-        inseries(pump, hx, r, pump)
+        pump --> hx --> r --> pump
         pump.inlet.p ~ 1.0e5
     end
     sol = solve_transient(sys, 0.0:1.0:5.0)
@@ -870,4 +870,78 @@ end
         pump = Pump(3.0e4)
         push!(machine, (:A => :B, pump.inlet.ṁ < 0.1))
     end
+end
+
+"""The equations `eqs` give, as a set of strings, to compare two wirings."""
+_wiring(eqs) = Set(string.(eqs))
+
+@testset "@flowgraph gives the equations inseries and inparallel give" begin
+    @named pump = Pump(1.0e4)
+    @named hx = HeatExchanger(40.0)
+    @named a = Resistor(1.0e3)
+    @named b1 = Resistor(1.0e3)
+    @named b2 = Resistor(1.0e3)
+    @named c = Resistor(1.0e3)
+    @test _wiring(@flowgraph pump --> hx --> a || (b1 --> b2) --> pump) ==
+          _wiring([inseries(pump, hx); inparallel(hx, [a, (b1, b2)], pump)])
+    @test _wiring(@flowgraph pump --> a || b1 --> hx --> b2 || c --> pump) ==
+          _wiring([inparallel(pump, [a, b1], hx); inparallel(hx, [b2, c], pump)])
+    @test length(@flowgraph begin
+        pump --> hx
+        hx --> a --> pump
+    end) == 3
+end
+
+@testset "@flowgraph takes paths built outside it" begin
+    @named pump = Pump(1.0e4)
+    @named hx = HeatExchanger(40.0)
+    @named a = Resistor(1.0e3)
+    @named b1 = Resistor(1.0e3)
+    @named b2 = Resistor(1.0e3)
+    path = (b1, b2)
+    @test _wiring(@flowgraph hx --> path --> pump) == _wiring(inseries(hx, b1, b2, pump))
+    @test _wiring(@flowgraph hx --> path... --> pump) == _wiring(inseries(hx, b1, b2, pump))
+    @test _wiring(@flowgraph hx --> a || path --> pump) ==
+          _wiring(inparallel(hx, [a, path], pump))
+    @named c = Resistor(1.0e3)
+    branches = [a, path]
+    @test _wiring(@flowgraph hx --> branches... || c --> pump) ==
+          _wiring(inparallel(hx, [a, path, c], pump))
+    @named pool = Tank(; area=2.0, L0=4.0, ports=(bottom=0.0,))
+    @named ambient = Environment()
+    @test _wiring(@flowgraph pool.bottom --> a || b1 --> ambient.port) ==
+          _wiring(inparallel(pool.bottom, [a, b1], ambient.port))
+end
+
+@testset "@flowgraph rejects a path it cannot wire" begin
+    @named pump = Pump(1.0e4)
+    @named a = Resistor(1.0e3)
+    @named b = Resistor(1.0e3)
+    @test_throws r"at least two" @flowgraph pump
+    @test_throws r"on each side" @flowgraph a || b --> pump
+    @test_throws r"on each side" @flowgraph pump --> a || b --> a || b --> pump
+    @test_throws r"`a \|\| b`" Connect._flow_expr(:(pump --> [a, b] --> pump))
+    @test_throws r"cannot hold" Connect._flow_expr(:(pump --> a || (b --> a || b) --> pump))
+    for ex in (:(pump -> a), :(pump --> a -> b), :(pump --> a || b -> pump))
+        @test_throws r"draw a flow path with `-->`" Connect._flow_expr(ex)
+    end
+end
+
+@testset "@assembly reads an arrow line as @flowgraph does" begin
+    @assembly sys begin
+        pump = Pump(1.0e4)
+        hx = HeatExchanger(40.0)
+        a = Resistor(1.0e3)
+        b1 = Resistor(1.0e3)
+        b2 = Resistor(1.0e3)
+        pump --> hx --> a || (b1 --> b2) --> pump
+        pump.inlet.p ~ 1.0e5
+    end
+    sol = solve_steady(sys)
+    @test sol[sys.a.inlet.ṁ] ≈ 2 * sol[sys.b1.inlet.ṁ] rtol = 1e-8
+    @assembly again begin
+        @flowgraph pump --> hx --> a || (b1 --> b2) --> pump
+        pump.inlet.p ~ 1.0e5
+    end
+    @test solve_steady(again)[again.a.inlet.ṁ] ≈ sol[sys.a.inlet.ṁ] rtol = 1e-8
 end
