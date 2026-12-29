@@ -48,11 +48,9 @@ sol = solve_steady(sys)
 sol[sys.ch.inlet.ṁ], sol[sys.ch.T_out]    # about 0.6 kg/s, leaving at about 42 °C
 ```
 
-`@assembly` names each component after its variable, composes the components the
-connections use, and compiles the model into `sys`.
-
-[A first loop](https://ramp-nuclear.github.io/STREAM.jl/stable/tutorials/01_first_loop/) walks
-through it step by step.
+`@assembly` names each component after its variable, puts them in one model with their
+connections, and compiles it into `sys`. [A first loop](https://ramp-nuclear.github.io/STREAM.jl/stable/tutorials/01_first_loop/)
+builds the same model step by step, without the macro, and then with it.
 
 ## Development
 

@@ -51,18 +51,20 @@ compile the result and assign it to `name`, a system named `name`.
 Each line of the block is one of:
 
 - an assignment, `pump = Pump(3.0e4)`. When the function called takes a `name` keyword it
-  gets `name=:pump`, as `@named` gives it; otherwise, as in `geom = Duct(...)`, the line
-  runs as written. The variable is set in the scope around the block, so `pump` can be used
-  after it.
+  gets `name=:pump`, as `@named` gives it, unless the call has a `name` of its own. Any other
+  assignment, such as `geom = Duct(...)`, runs as written. The variable is set in the scope
+  around the block, so `pump` can be used after it.
 - a connection: an equation, a broadcast equation, or a call that returns equations, such as
   `inseries(...)` or `pump.inlet.p ~ 1.0e5`.
-- a system, or a vector or tuple of systems, on its own, to compose one no connection
-  mentions.
+- a system, or a vector or tuple of systems, on its own, to put it in the model.
+- a `for`, `if` or `let` holding more such lines, or a `condition && line`.
 
-The components are the systems the connections mention and the ones listed on their own,
-whether built in the block or before it. A system used only to build another one, such as a
-channel handed to [`symmetric_plate`](@ref STREAM.Assemblies.symmetric_plate), is part of
-that one and is not composed again.
+The model is every component built in the block, every component from outside it that a
+connection uses, and every system on a line of its own. A system used to build another, such
+as a channel handed to [`symmetric_plate`](@ref STREAM.Assemblies.symmetric_plate), is part of
+that one, and connections reach it there, as `rods.cac`. A component built in the block may
+stay unconnected, such as a point kinetics solved beside a loop; one with ports gives a
+warning, which listing it on its own silences.
 
 # Keywords
 - `parameters`, `t`: passed to [`assembly`](@ref)
@@ -87,107 +89,195 @@ solve_steady(loop)[loop.ch.inlet.ṁ]
 macro assembly(name::Symbol, block::Expr, kwargs...)
     Meta.isexpr(block, :block) ||
         throw(ArgumentError("@assembly takes a name and a begin ... end block"))
-    body, parts, lines, mentioned = Any[], Symbol[], String[], Symbol[]
-    for ex in block.args
-        if ex isa LineNumberNode || Meta.isexpr(ex, :macrocall)
-            push!(body, ex)
-        elseif Meta.isexpr(ex, :(=)) && first(ex.args) isa Symbol
-            push!(body, _auto_named(ex))
-        else
-            part = gensym(:part)
-            push!(body, :($part = $ex))
-            push!(parts, part)
-            push!(lines, string(ex))
-            _mentions!(mentioned, ex)
-        end
-    end
-    # A name a comprehension binds is not defined outside it, and contributes nothing.
-    found = [:($(Expr(:isdefined, s)) ? $s : nothing) for s in unique(mentioned)]
     all(ex -> Meta.isexpr(ex, :(=)), kwargs) ||
         throw(ArgumentError("@assembly takes keywords after the block as `key=value`"))
+    parts = gensym(:parts)
+    in_scope = [:($(Expr(:isdefined, s)) ? $s : nothing) for s in _variables(block)]
     keywords = [Expr(:kw, ex.args...) for ex in kwargs]
-    call = :($_assemble($(QuoteNode(name)), Any[$(parts...)], $lines, Any[$(found...)];
-                        $(keywords...)))
-    return esc(Expr(:block, body..., :($name = $call)))
+    return esc(quote
+        $parts = $_BlockParts()
+        $(_collecting(block, parts))
+        $name = $_compile_block($(QuoteNode(name)), $parts, Any[$(in_scope...)];
+                                $(keywords...))
+    end)
+end
+
+"""
+    _BlockParts()
+
+What the lines of an [`@assembly`](@ref) block gave as they ran: the `connections`, the
+systems `built` by an assignment, and those `listed` on a line of their own.
+"""
+struct _BlockParts
+    connections::Vector{Any}
+    built::Vector{Any}
+    listed::Vector{Any}
+end
+_BlockParts() = _BlockParts([], [], [])
+
+"""
+    _collecting(ex, parts) -> Expr
+
+`ex` rewritten so that each line also adds its value to the [`_BlockParts`](@ref) in the
+variable `parts`: an assignment through [`_add_built!`](@ref), any other line through
+[`_add_line!`](@ref). The lines inside a loop or a condition are rewritten in place.
+"""
+_collecting(ex, _) = ex
+_collecting(ex::Symbol, parts) = :($_add_line!($parts, $ex, $(string(ex))))
+function _collecting(ex::Expr, parts)
+    (; head, args) = ex
+    head in (:continue, :break) && return ex
+    head === :block && return Expr(head, _collecting.(args, parts)...)
+    # The first argument is the iteration, the condition or the bindings, not a line.
+    head in (:for, :if, :elseif, :let, :&&, :||) &&
+        return Expr(head, first(args), _collecting.(args[2:end], parts)...)
+    head === :(=) && return :($_add_built!($parts, $(_auto_named(ex))))
+    return :($_add_line!($parts, $ex, $(string(ex))))
 end
 
 """
     _auto_named(ex) -> Expr
 
 The assignment `x = f(args...)` rewritten to call `f` through [`_named_call`](@ref), which
-passes `name=:x` when `f` takes it. Any other assignment, and a call already given a `name`,
-is returned as is.
+passes `name=:x` when `f` takes it. Any other assignment is returned as is.
 """
 function _auto_named(ex)
     lhs, rhs = ex.args
-    Meta.isexpr(rhs, :call) || return ex
-    f, args = first(rhs.args), rhs.args[2:end]
-    params = filter(a -> Meta.isexpr(a, :parameters), args)
-    rest = filter(a -> !Meta.isexpr(a, :parameters), args)
-    names(a) = a === :name || (Meta.isexpr(a, :kw) && first(a.args) === :name)
-    any(names, [rest; (p.args for p in params)...]) && return ex
-    return :($lhs = $(Expr(:call, _named_call, params..., f, QuoteNode(lhs), rest...)))
+    (lhs isa Symbol && Meta.isexpr(rhs, :call)) || return ex
+    f, args... = rhs.args
+    iskeywords(a) = Meta.isexpr(a, :parameters)
+    return :($lhs = $(Expr(:call, _named_call, filter(iskeywords, args)..., f,
+                           QuoteNode(lhs), filter(!iskeywords, args)...)))
 end
 
 """
-    _named_call(f, name, args...; kwargs...)
+    _named_call(f, default, args...; name=default, kwargs...)
 
 `f(args...; kwargs..., name)` when `f` has a method for `args` that takes a `name` keyword,
 and `f(args...; kwargs...)` otherwise.
 """
-function _named_call(f, name, args...; kwargs...)
+function _named_call(f, default, args...; name=default, kwargs...)
     hasmethod(f, typeof(args), (:name,)) || return f(args...; kwargs...)
     return f(args...; kwargs..., name)
 end
 
 """
-    _mentions!(names, ex) -> Vector{Symbol}
+    _add_built!(parts, x)
 
-Append to `names` every variable `ex` reads: the root of a property access `a.b.c`, and
-every symbol outside keyword names and quoted ones. `begin`, `end` and `_` are left out:
-they are not variables.
+Add the systems in `x`, the value of an assignment, to `parts.built`. Other values, such as a
+geometry, are not part of the model.
 """
-function _mentions!(names, ex::Symbol)
-    (ex in (:begin, :end) || all(==('_'), string(ex))) && return names
-    return push!(names, ex)
-end
-function _mentions!(names, ex::Expr)
-    if Meta.isexpr(ex, :.) && last(ex.args) isa QuoteNode
-        _mentions!(names, first(ex.args))
-    elseif Meta.isexpr(ex, :kw)
-        _mentions!(names, last(ex.args))
-    else
-        foreach(a -> _mentions!(names, a), ex.args)
+_add_built!(parts, x) = _holds_systems(x) && append!(parts.built, _systems(x))
+
+"""
+    _add_line!(parts, x, line)
+
+Add `x`, the value of the source `line`, to `parts`: systems to `parts.listed` and equations
+to `parts.connections`. `nothing` is skipped, and any other value is an `ArgumentError`.
+"""
+function _add_line!(parts, x, line)
+    if _holds_systems(x)
+        append!(parts.listed, _systems(x))
+    elseif _holds_equations(x)
+        push!(parts.connections, x)
+    elseif !isnothing(x)
+        throw(ArgumentError("the line `$line` gives a $(typeof(x)), not equations or " *
+                            "systems; put it before the @assembly block"))
     end
-    return names
 end
-_mentions!(names, _) = names
 
 """
-    _assemble(name, parts, lines, mentioned; parameters=[], t, kwargs...) -> System
+    _compile_block(name, parts, in_scope; parameters=[], t, kwargs...) -> System
 
-The system [`@assembly`](@ref) builds. `parts` are the values of the block's lines that are
-not assignments, `lines` their source, and `mentioned` the values of the variables those
-lines read. Systems among `parts` and `mentioned` are composed, except a subsystem reached
-through its parent, and every other part is a connection. `kwargs` go to `mtkcompile`.
+The compiled system of an [`@assembly`](@ref) block, from its [`_BlockParts`](@ref) and
+`in_scope`, the values of the variables its lines read. `kwargs` go to `mtkcompile`.
 """
-function _assemble(name, parts, lines, mentioned; parameters=[],
-                   t=ModelingToolkit.t_nounits, kwargs...)
-    connections = Any[]
-    for (part, line) in zip(parts, lines)
-        (isnothing(part) || _holds_systems(part)) && continue
-        _holds_equations(part) || throw(ArgumentError(
-            "the line `$line` gives a $(typeof(part)), not equations or systems; " *
-            "put it before the @assembly block"))
-        push!(connections, part)
+function _compile_block(name, parts, in_scope; parameters=[], t=ModelingToolkit.t_nounits,
+                        kwargs...)
+    connections = _flat(parts.connections)
+    components = _block_components(parts, in_scope, _connected_names(connections))
+    return mtkcompile(assembly(connections, components...; name, parameters, t); kwargs...)
+end
+
+"""
+    _block_components(parts, in_scope, connected) -> Vector
+
+The systems to compose: those built or listed in the block, and those among `in_scope` whose
+name is in `connected`, the names the connections use. An `ArgumentError` names a connected
+system that is none of these. A system built with ports and left unconnected gives a warning.
+"""
+function _block_components(parts, in_scope, connected)
+    own = [parts.built; parts.listed]
+    outside = mapreduce(_systems, vcat, filter(_holds_systems, in_scope); init=Any[])
+    used = filter(s -> nameof(s) in connected && !(nameof(s) in nameof.(own)), outside)
+    components = _outermost([own; used], [own; outside])
+    missing_names = setdiff(connected, nameof.(components))
+    isempty(missing_names) || throw(ArgumentError(
+        "the connections use $(join(missing_names, ", ")), which is not in the model. " *
+        "Connect a system that is part of another through that one, as `rods.cac`, and " *
+        "put a system the connections reach only through its parts on a line of its own"))
+    for s in components
+        listed = any(l -> l === s, parts.listed)
+        listed || nameof(s) in connected || !_has_ports(s) ||
+            @warn "`$(nameof(s))` has ports, and no connection uses it"
     end
-    found = filter(_holds_systems, [parts; mentioned])
-    systems = unique(objectid, mapreduce(_systems, vcat, found; init=Any[]))
-    # A subsystem reached through its parent, `rods.cac`, carries the parent's namespace.
-    nested(s) = occursin(ModelingToolkit.NAMESPACE_SEPARATOR, string(nameof(s)))
-    top = filter(!nested, systems)
-    return mtkcompile(assembly(connections, top...; name, parameters, t); kwargs...)
+    return components
 end
+
+"""
+    _outermost(systems, known) -> Vector
+
+The distinct `systems` that are not part of another system in `known`: neither a view such as
+`rods.cac`, whose name starts with its parent's, nor a system composed into another.
+"""
+function _outermost(systems, known)
+    parts = Set{UInt}()
+    collect_parts!(s) = for part in ModelingToolkit.get_systems(s)
+        push!(parts, objectid(part))
+        collect_parts!(part)
+    end
+    foreach(collect_parts!, known)
+    isview(s) = occursin(ModelingToolkit.NAMESPACE_SEPARATOR, string(nameof(s)))
+    return filter(s -> !isview(s) && !(objectid(s) in parts), unique(objectid, systems))
+end
+
+_has_ports(s) = any(ModelingToolkit.isconnector, ModelingToolkit.get_systems(s))
+
+"""
+    _connected_names(connections) -> Set{Symbol}
+
+The names of the top-level systems the equations use: `rods` for `rods.cac.inlet.p`.
+"""
+function _connected_names(connections)
+    paths = mapreduce(_paths, vcat, connections; init=String[])
+    split_paths = split.(paths, ModelingToolkit.NAMESPACE_SEPARATOR)
+    # A name with no parent is a variable or parameter of the model itself.
+    return Set(Symbol(first(p)) for p in split_paths if length(p) > 1)
+end
+
+"""
+    _paths(eq) -> Vector{String}
+
+The namespaced name of every connector `eq` joins, or of every variable it holds.
+"""
+function _paths(eq)
+    rhs = ModelingToolkit.Symbolics.value(eq.rhs)
+    rhs isa ModelingToolkit.Connection && return string.(nameof.(rhs.systems))
+    # Look through operators, so that `D(tank.L)` gives `tank.L`.
+    is_atomic = ModelingToolkit.OperatorIsAtomic{Nothing}()
+    variables = ModelingToolkit.Symbolics.search_variables(eq; is_atomic)
+    return String[string(ModelingToolkit.getname(v)) for v in variables]
+end
+
+"""
+    _variables(ex) -> Vector{Symbol}
+
+Every name in `ex` that could be a variable, including the names of keywords and properties.
+"""
+_variables(ex::Symbol) =
+    Base.isidentifier(ex) && any(!=('_'), string(ex)) ? [ex] : Symbol[]
+_variables(ex::Expr) = unique(mapreduce(_variables, vcat, ex.args; init=Symbol[]))
+_variables(_) = Symbol[]
 
 """
     _systems(x) -> Vector

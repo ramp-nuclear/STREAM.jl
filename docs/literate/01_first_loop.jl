@@ -78,9 +78,9 @@ foreach(println, unknowns(sys))
 #
 # ## In one block
 #
-# [`@assembly`](@ref) does the naming, the joining and the compiling in one block, and the
-# later tutorials use it. A line that assigns a component names it after its variable, and
-# every other line is a connection. The same model:
+# [`@assembly`](@ref) does the naming, the joining and the compiling in one block. It is a
+# shorter way to write the same steps, and some of the later tutorials use it. A line that
+# assigns a component names it after its variable, and every other line is a connection:
 
 @assembly sys begin
     pump = Pump(3.0e4)

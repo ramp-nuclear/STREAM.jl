@@ -1,11 +1,14 @@
 # Wire components together
 
-A model is its components and the connections between them. [`@assembly`](@ref) takes both
-in one block: a line such as `pump = Pump(1.0e4)` builds a component named `pump`, and any
-other line is a connection, either an equation or one of the vectors the wiring functions
-below return. It composes the components the connections use and compiles the model.
-[`assembly`](@ref STREAM.Assemblies.assembly) is the uncompiled form underneath, taking a
-connection list and the components to compose.
+A model is its components and the connections between them. There are two equal ways to put
+them together:
+
+- step by step: name the components with `@named`, join them with
+  [`assembly`](@ref STREAM.Assemblies.assembly), and compile the result with `mtkcompile`;
+- in one block: [`@assembly`](@ref) does all three.
+
+The wiring functions below work the same in both. This page uses the block, and
+[Step by step or in one block](@ref) compares the two.
 
 ```@example wiring
 using STREAM
@@ -104,25 +107,61 @@ port(ch, :thermal_left, :T)       # the wall temperature of every cell
 For the usual arrangements of plates and channels, use the ready-made ones in
 [Build a fuel assembly](fuel_assembly.md).
 
-## Components built elsewhere
+## Step by step or in one block
 
-A component built before the block joins the model when a connection uses it, so a builder
-function can take components as arguments. A connection that reaches into a composed system,
-as `inseries(pump, bc, rods.cac, pump)` reaches the channel of a plate built by
-[`symmetric_plate`](@ref STREAM.Assemblies.symmetric_plate), brings in the plate, and the
-channel is not composed a second time. A system no connection names, such as a vector of
-plates reached only through views into them, goes on a line of its own:
+These build the same model. Step by step, each component is named, connected, and listed
+again for `assembly`:
 
-```julia
-@assembly sys begin
-    plates  # composed whole
-    [inseries(pumps[i], plates_cac[i], pumps[i]) for i in eachindex(pumps)]
-end
+```@example wiring
+using ModelingToolkit: @named, mtkcompile
+
+@named pump = Pump(1.0e4)
+@named hx = HeatExchanger(40.0)
+@named pipe = Resistor(1.0e3)
+connections = [
+    inseries(pump, hx, pipe, pump),
+    pump.inlet.p ~ 1.0e5,
+]
+@named loop = assembly(connections, pump, hx, pipe)
+sys = mtkcompile(loop)
+nothing # hide
 ```
 
-A line that gives neither equations nor systems, such as `push!(machine, edge)`, is an error:
-put it before or after the block. Keywords after `end` go to `assembly` (`parameters`, `t`) or
-to `mtkcompile` (any other, such as `fully_determined=false`).
+In a block, each is written once:
+
+```@example wiring
+@assembly sys begin
+    pump = Pump(1.0e4)
+    hx = HeatExchanger(40.0)
+    pipe = Resistor(1.0e3)
+    inseries(pump, hx, pipe, pump)
+    pump.inlet.p ~ 1.0e5
+end
+nothing # hide
+```
+
+Go step by step to look at the model before it is compiled, or to compose it into a larger
+one. Use the block when a model has many components, where leaving one out of the list is
+easy.
+
+The model a block builds is every component built in it, and every component built before it
+that a connection uses. A few cases need care:
+
+- **A component reached only through its parts.** Where the connections use only
+  `channel = plate.ch`, they do not mention `plate`, so put `plate` on a line of its own. The
+  error names the system that is missing.
+- **A component used to build another.** After `plate = symmetric_plate(ch, fuel)`, the
+  channel is part of the plate. Connect `plate.ch`, not `ch`.
+- **A component connected to nothing.** It stays in the model, so a point kinetics can be
+  solved beside a loop. If it has ports, a forgotten connection is likelier, and there is a
+  warning. A line with the component's name on its own says it is meant, and silences it.
+- **A line that is not part of the model**, such as `push!(machine, transition)`, is an
+  error. Put it before or after the block.
+
+Connections can also sit in a `for` loop or an `if` in the block. A component built in a loop
+needs a name of its own: `r = Resistor(1.0e3; name=Symbol(:r, i))`. Keywords after `end` go to
+`assembly` (`parameters`, `t`) or to `mtkcompile` (any other, such as
+`fully_determined=false`).
 
 ## Fixing the pressure
 
