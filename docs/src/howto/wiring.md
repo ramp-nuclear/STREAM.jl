@@ -7,31 +7,32 @@ them together:
   [`assembly`](@ref STREAM.Assemblies.assembly), and compile the result with `mtkcompile`;
 - in one block: [`@assembly`](@ref) does all three.
 
-The wiring functions below work the same in both. This page uses the block, and
-[Step by step or in one block](@ref) compares the two.
+This page uses the block, where a line drawn with arrows is a connection. In a connection
+list, write the same arrows after `@flowgraph`. [Step by step or in one block](@ref)
+compares the two.
 
 ```@example wiring
 using STREAM
 using STREAM.Components: Pump, Resistor, HeatExchanger
-using STREAM.Assemblies: inseries, inparallel, weighted
+using STREAM.Assemblies: weighted
 using ModelingToolkit: connect
 nothing # hide
 ```
 
 ## In series
 
-[`inseries`](@ref STREAM.Assemblies.Connect.inseries) joins each component's outlet to the next
-one's inlet. Naming the first component again at the end closes a loop:
+`-->` joins each component's outlet to the next one's inlet. Naming the first component again
+at the end closes a loop:
 
 ```julia
-inseries(pump, hx, pipe, pump)
+pump --> hx --> pipe --> pump
 ```
 
 ## In parallel
 
-[`inparallel`](@ref STREAM.Assemblies.Connect.inparallel) splits the flow leaving one component
-into several branches and joins them into another. A branch is one component, or a tuple of
-components in series:
+`||` splits the flow leaving the step before it into branches, and joins them into the step
+after it. It binds tighter than `-->`, so a branch of several components in series goes in
+parentheses:
 
 ```@example wiring
 @assembly sys begin
@@ -40,15 +41,38 @@ components in series:
     a = Resistor(1.0e3)
     b1 = Resistor(1.0e3)
     b2 = Resistor(1.0e3)
-    inseries(pump, hx)
-    inparallel(hx, [a, (b1, b2)], pump)  # branch b is b1 then b2
+    pump --> hx --> a || (b1 --> b2) --> pump  # branch b is b1 then b2
     pump.inlet.p ~ 1.0e5
 end
 sol = solve_steady(sys)
+@assert sol[sys.a.inlet.ṁ] ≈ 2 * sol[sys.b1.inlet.ṁ]
 (a=sol[sys.a.inlet.ṁ], b=sol[sys.b1.inlet.ṁ])
 ```
 
 Branch `b` has twice the resistance, so it takes half the flow of branch `a`.
+
+## Paths outside a block
+
+Inside `@assembly` an arrow line is a connection as it stands. Elsewhere, such as in a
+builder function, [`@flowgraph`](@ref STREAM.Assemblies.Connect.@flowgraph) gives its
+equations. A path built elsewhere, a tuple or vector of components in series such as the one
+[`weighted`](@ref STREAM.Assemblies.Connect.weighted) returns, stands in a path or a branch
+as it is, and `branches... || c` adds every branch a vector holds:
+
+```julia
+hot = (hx_hot, riser)
+@flowgraph pump --> hot || bypass || (hx_cold --> downcomer) --> pump
+@flowgraph begin                       # several paths, one per line
+    pool.bottom --> breach --> room.port
+    pool.side --> pump --> pool.top
+end
+```
+
+The arrows give the equations of [`inseries`](@ref STREAM.Assemblies.Connect.inseries) and
+[`inparallel`](@ref STREAM.Assemblies.Connect.inparallel), which take the components as
+arguments: the parallel loop above is `inseries(pump, hx)` and
+`inparallel(hx, [a, (b1, b2)], pump)`. A parallel block whose branches are all in one vector
+is written with `inparallel(hx, channels, pump)`, since `||` needs two sides.
 
 ## Any junction
 
@@ -73,8 +97,7 @@ junctions at its ends see `N` times its flow, and the solve carries one branch's
     single = Resistor(1.0e3)
     extra = Resistor(1.0e3)
     many = weighted(50, single)  # single standing for 50 in parallel
-    inseries(pump, hx)
-    inparallel(hx, [many, extra], pump)
+    pump --> hx --> many || extra --> pump
     pump.inlet.p ~ 1.0e5
 end
 sol = solve_steady(sys)
@@ -82,8 +105,8 @@ sol = solve_steady(sys)
 ```
 
 The fifty and the extra branch share the head, so each carries the same flow, and the pump
-carries 51 times that. `weighted` returns a tuple of the systems along the branch, which goes
-into the branch list as a path and which `@assembly` composes.
+carries 51 times that. `weighted` returns a tuple of the systems along the branch, which
+stands in the parallel block as one branch and which `@assembly` composes.
 
 ## Plates and channels
 
@@ -114,6 +137,7 @@ again for `assembly`:
 
 ```@example wiring
 using ModelingToolkit: @named, mtkcompile
+using STREAM.Assemblies: inseries
 
 @named pump = Pump(1.0e4)
 @named hx = HeatExchanger(40.0)
@@ -146,14 +170,14 @@ connections = [
 nothing # hide
 ```
 
-With `@assembly`, the connections go in the same block:
+With `@assembly`, the connections go in the same block, here as arrows:
 
 ```@example wiring
 @assembly sys begin
     pump = Pump(1.0e4)
     hx = HeatExchanger(40.0)
     pipe = Resistor(1.0e3)
-    inseries(pump, hx, pipe, pump)
+    pump --> hx --> pipe --> pump
     pump.inlet.p ~ 1.0e5
 end
 nothing # hide

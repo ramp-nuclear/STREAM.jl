@@ -219,7 +219,7 @@ end
  )
         bc_u = HeatExchanger(T_inlet)
         wall = ConstantTemperature(T_wall_bc; n=n)
-        inseries(pump_u, bc_u, cac_u, pump_u)
+        pump_u --> bc_u --> cac_u --> pump_u
         faces((wall, :thermal) => (cac_u, :thermal_outer))
         pump_u.inlet.p ~ 1.0e5
     end
