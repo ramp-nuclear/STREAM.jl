@@ -50,16 +50,18 @@ compile the result and assign it to `name`, a system named `name`.
 
 Each line of the block is one of:
 
-- an assignment, `pump = Pump(3.0e4)`. When the function called takes a `name` keyword, the
-  line runs as `@named pump = Pump(3.0e4)`, and `r[1:3] = Resistor(1.0e3)` builds `r_1` to
+- an assignment, `pump = Pump(3.0e4)`. When the function called declares a `name` keyword,
+  the line runs as `@named pump = Pump(3.0e4)`, and `r[1:3] = Resistor(1.0e3)` builds `r_1` to
   `r_3`. Any other assignment, such as `geom = Duct(...)`, runs as written. The variable is
   set in the scope around the block, so `pump` can be used after it.
+- `@named x = f(...)`, for a function that takes `name` only through its `kwargs...`.
 - a connection: an equation, a broadcast equation, a call that returns equations, such as
   `inseries(...)` or `pump.inlet.p ~ 1.0e5`, or a flow path drawn with arrows,
   `pump --> hx --> a || b --> pump`, read as
   [`@flowgraph`](@ref STREAM.Assemblies.Connect.@flowgraph) reads it.
 - a system, or a vector or tuple of systems, on its own, to put it in the model.
-- a `for`, `if` or `let` holding more such lines, or a `condition && line`.
+- a `for`, `if` or `let` holding more such lines, or a `condition && line`. A `while` or a
+  `try` is an error.
 
 The model is every component built in the block, every component from outside it that a
 connection uses, and every system on a line of its own. A system used to build another, such
@@ -122,13 +124,17 @@ _BlockParts() = _BlockParts([], [], [])
 
 `ex` rewritten so that each line also adds its value to the [`_BlockParts`](@ref) in the
 variable `parts`: an assignment through [`_add_built!`](@ref), any other line through
-[`_add_line!`](@ref). The lines inside a loop or a condition are rewritten in place.
+[`_add_line!`](@ref). The lines inside a `for` or a condition are rewritten in place, and a
+`while` or a `try` is an `ArgumentError`.
 """
 _collecting(ex, _) = ex
 _collecting(ex::Symbol, parts) = :($_add_line!($parts, $ex, $(string(ex))))
 function _collecting(ex::Expr, parts)
     (; head, args) = ex
     head in (:continue, :break) && return ex
+    head in (:while, :try) &&
+        throw(ArgumentError("@assembly does not collect the lines of a `$head`; use a " *
+                            "`for` or an `if`, or put it before the @assembly block"))
     head === :block && return Expr(head, _collecting.(args, parts)...)
     # The first argument is the iteration, the condition or the bindings, not a line.
     head in (:for, :if, :elseif, :let, :&&, :||) &&
@@ -142,7 +148,7 @@ end
     _auto_named(ex) -> Expr
 
 The assignment `x = f(args...)` or `x[1:3] = f(args...)` rewritten to go through MTK's
-`@named` when `f` has a method for `args` that takes a `name` keyword, and to run as written
+`@named` when `f` takes a `name` keyword, by [`_takes_name`](@ref), and to run as written
 otherwise. Any other assignment is returned as is.
 """
 function _auto_named(ex)
@@ -154,18 +160,29 @@ function _auto_named(ex)
     f, args... = rhs.args
     keywords = mapreduce(_keywords, vcat, args; init=[])
     positional = filter(a -> !Meta.isexpr(a, (:parameters, :kw)), args)
-    # Bound first, so that the arguments run once and `hasmethod` can see their types.
+    # Bound first, so that the arguments run once and `_takes_name` can see their types.
     values = gensym(:args)
     call = Expr(:call, f, Expr(:parameters, keywords...), :($values...))
     return quote
         $values = ($(positional...),)
-        if $hasmethod($f, $typeof($values), (:name,))
+        if $_takes_name($f, $values)
             $ModelingToolkit.@named $lhs = $call
         else
             $lhs = $call
         end
     end
 end
+
+"""
+    _takes_name(f, args) -> Bool
+
+Whether `f(args...)` accepts a `name` keyword and a method of `f` declares one. A function
+that only collects `kwargs...` does not count, since what it forwards them to may not take a
+`name`.
+"""
+_takes_name(f, args) = hasmethod(f, typeof(args), (:name,)) &&
+    # Every method, since the one a default argument makes shows its keywords as `kwargs...`.
+    any(m -> :name in Base.kwarg_decl(m), methods(f))
 
 """
     _keywords(arg) -> Vector

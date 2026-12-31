@@ -199,12 +199,16 @@ that a connection uses. A few cases need care:
 - **A component connected to nothing.** It stays in the model, so a point kinetics can be
   solved beside a loop. If it has ports, a forgotten connection is likelier, and there is a
   warning. A line with the component's name on its own says it is meant, and silences it.
+- **A helper that forwards its keywords.** The block names what a function builds when the
+  function declares `name`. For a helper that takes it only through `kwargs...`, such as
+  `pipe(; kwargs...) = Resistor(1.0e3; kwargs...)`, write `@named p = pipe()`.
 - **A line that is not part of the model**, such as `push!(machine, transition)`, is an
   error. Put it before or after the block.
 
 `r[1:3] = Resistor(1.0e3)` builds `r_1`, `r_2` and `r_3`, and `r` is the vector of them, in a
-block as with `@named`. Lines can also sit in a `for` loop or an `if`. A component built in a
-loop needs a name of its own: `r = Resistor(1.0e3; name=Symbol(:r, i))`.
+block as with `@named`. Lines can also sit in a `for` loop or an `if`, but not in a `while` or
+a `try`. A component built in a loop needs a name of its own:
+`r = Resistor(1.0e3; name=Symbol(:r, i))`.
 
 Keywords after `end` go to `assembly` (`parameters`, `t`) or to `mtkcompile` (any other, such
 as `fully_determined=false`).

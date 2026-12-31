@@ -689,6 +689,26 @@ end
     @test calls[] == 1
 end
 
+@testset "@assembly passes a name only to a function that declares one" begin
+    total(xs; kwargs...) = sum(xs; kwargs...)
+    pipe(; kwargs...) = Resistor(1.0e3; kwargs...)
+    machine = StateMachine()
+    @assembly loop begin
+        R = total([400.0, 600.0])
+        # `machine` alone leaves the first argument to its default.
+        control = ReactivityController(; machine=machine)
+        pump = Pump(1.0e4)
+        hx = HeatExchanger(40.0)
+        r = Resistor(R)
+        @named p = pipe()
+        pump --> hx --> r --> p --> pump
+        pump.inlet.p ~ 1.0e5
+    end
+    @test R ≈ 1000.0
+    @test control isa ReactivityController
+    @test _parts(loop) == Set(["pump", "hx", "r", "p"])
+end
+
 @testset "@assembly builds an array of components" begin
     @assembly loop begin
         pump = Pump(1.0e4)
@@ -815,6 +835,18 @@ end
         end
     end
     @test _parts(loop) == Set(["pump", "hx", "r1", "r3"])
+end
+
+@testset "@assembly rejects a while and a try" begin
+    for (head, line) in (
+        "while" => :(while true; inseries(pump, r, pump); end),
+        "try" => :(try inseries(pump, r, pump) catch end),
+    )
+        # Nested in an `if`, since the lines inside are rewritten too.
+        block = Expr(:block, :(if low; $line; end))
+        @test_throws "does not collect the lines of a `$head`" macroexpand(
+            @__MODULE__, :(@assembly sys $block))
+    end
 end
 
 @testset "@assembly keeps a component that nothing connects" begin
