@@ -382,23 +382,28 @@ hydraulic chains, [`face`](@ref) and [`faces`](@ref) for per-cell thermal contac
 [`one_sided`](@ref), [`single_channel`](@ref) and [`fuel_assembly`](@ref) return an uncompiled
 `System` already wired, leaving the caller to add boundary conditions and compile.
 [`assembly`](@ref) is the general form: it composes any components with any list of
-connections. [`built_by`](@ref) reads back which constructor built a system, so a walk over a
+connections. [`@assembly`](@ref) builds the components and connections in one block, and
+compiles the result.
+
+[`built_by`](@ref) reads back which constructor built a system, so a walk over a
 model's subsystems can tell a channel from a plate.
 
 [`assembly`](@ref), [`port`](@ref) and [`var_length`](@ref) are defined at the top level,
-since components use them too, and re-exported here.
+since components use them too, and re-exported here with [`@assembly`](@ref).
 """
 module Assemblies
 using ModelingToolkit
 using ModelingToolkit: t_nounits as t, D_nounits as D
 using ..STREAM: Duct, duct
 using ..Components
-using ..STREAM: assembly, port, var_length
+using ..STREAM: assembly, @assembly, port, var_length
     """
         STREAM.Assemblies.Connect
 
     The wiring verbs. Each takes components and returns the `Vector{Equation}` that joins them
     rather than a composed system, so results concatenate into one connection list.
+    [`@flowgraph`](@ref STREAM.Assemblies.Connect.@flowgraph) draws a flow path with arrows
+    and gives the equations [`inseries`](@ref) and [`inparallel`](@ref) would.
     """
 module Connect
 using ModelingToolkit
@@ -407,16 +412,16 @@ using ...Components
 using ...Components: _row_major   # a feedback group's cell order, private to Components
 using ...STREAM: port, var_length, _flat
 include("assemblies/connections.jl")
-export inseries, inparallel, weighted, face, faces, temperature_feedback
+export inseries, inparallel, @flowgraph, weighted, face, faces, temperature_feedback
 end
 using .Connect
 
 include("assemblies/built_by.jl")
 include("assemblies/concrete_assemblies.jl")
 export Connect
-export inseries, inparallel, weighted, face, faces, port, temperature_feedback
+export inseries, inparallel, @flowgraph, weighted, face, faces, port, temperature_feedback
 export symmetric_plate, plate, one_sided, single_channel, fuel_assembly
-export assembly, built_by
+export assembly, @assembly, built_by
 end
 
 """
@@ -522,5 +527,5 @@ export G_EARTH, ATM, T_ROOM
 export knob_defaults, @design_knob
 
 # Composing components
-export assembly, port, var_length
+export assembly, @assembly, port, var_length
 end  # module STREAM

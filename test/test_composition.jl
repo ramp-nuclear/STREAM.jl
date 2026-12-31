@@ -1,6 +1,6 @@
 using Test
 using ModelingToolkit
-using ModelingToolkit: t_nounits as t
+using ModelingToolkit: t_nounits as t, D_nounits as D
 using STREAM
 using STREAM.Assemblies
 using STREAM.Components
@@ -647,4 +647,348 @@ end
     @test length(inparallel(pool.bottom, (r1, r2), ambient.port)) == 2
     @test_throws r"side is a port" inseries(r1, pool.side, r2)
     @test_throws r"side is a port" inparallel(r1, ((r2, pool.side),), ambient.port)
+end
+
+"""
+    _parts(sys) -> Set{String}
+
+The names of the components in a compiled model, read off its variables and parameters.
+"""
+function _parts(sys)
+    names = string.([unknowns(sys); getproperty.(observed(sys), :lhs); parameters(sys)])
+    return Set(first(split(lstrip(n, '('), '₊')) for n in names if occursin('₊', n))
+end
+
+@testset "@assembly names the components it builds" begin
+    @assembly loop begin
+        geom = Duct(0.6, Circular(0.01))
+        pump = Pump(3.0e4)
+        cooler = HeatExchanger(40.0; name=:hx)
+        ch = Channel(; n=10, geometry=geom, h=5000.0)
+        pump --> cooler --> ch --> pump
+        pump.inlet.p ~ 1.0e5
+        ch.T_wall_outer .~ 100.0
+    end
+    @test nameof(loop) === :loop
+    @test nameof(pump) === :pump && nameof(ch) === :ch
+    @test nameof(cooler) === :hx     # a name given in the call is kept
+    @test geom isa Duct              # a function that takes no name is called as written
+end
+
+@testset "@assembly passes a symbol to a component as @named does" begin
+    @parameters h
+    @assembly loop begin
+        pump = Pump(3.0e4)
+        hx = HeatExchanger(40.0)
+        hot = Channel(; n=2, geometry=Duct(0.6, Circular(0.01)), h)
+        cold = Channel(n=2, geometry=Duct(0.6, Circular(0.01)), h=2h)
+        pump --> hx --> hot --> cold --> pump
+        pump.inlet.p ~ 1.0e5
+        hot.T_wall_outer .~ 100.0
+        cold.T_wall_outer .~ 20.0
+    end
+    # One parameter of the model, not a copy in each channel.
+    @test filter(endswith("h"), string.(parameters(loop))) == ["h"]
+end
+
+@testset "@assembly runs the arguments of a component once" begin
+    calls = Ref(0)
+    resistance() = (calls[] += 1; 1.0e3)
+    @assembly loop begin
+        pump = Pump(1.0e4)
+        hx = HeatExchanger(40.0)
+        r = Resistor(resistance())
+        pump --> hx --> r --> pump
+        pump.inlet.p ~ 1.0e5
+    end
+    @test calls[] == 1
+end
+
+@testset "@assembly passes a name only to a function that declares one" begin
+    total(xs; kwargs...) = sum(xs; kwargs...)
+    pipe(; kwargs...) = Resistor(1.0e3; kwargs...)
+    machine = StateMachine()
+    @assembly loop begin
+        R = total([400.0, 600.0])
+        # `machine` alone leaves the first argument to its default.
+        control = ReactivityController(; machine=machine)
+        pump = Pump(1.0e4)
+        hx = HeatExchanger(40.0)
+        r = Resistor(R)
+        @named p = pipe()
+        pump --> hx --> r --> p --> pump
+        pump.inlet.p ~ 1.0e5
+    end
+    @test R ≈ 1000.0
+    @test control isa ReactivityController
+    @test _parts(loop) == Set(["pump", "hx", "r", "p"])
+end
+
+@testset "@assembly builds an array of components" begin
+    @assembly loop begin
+        pump = Pump(1.0e4)
+        hx = HeatExchanger(40.0)
+        r[1:3] = Resistor(1.0e3)
+        pump --> hx
+        inparallel(hx, r, pump)
+        pump.inlet.p ~ 1.0e5
+    end
+    @test nameof.(r) == [:r_1, :r_2, :r_3]
+    @test _parts(loop) == Set(["pump", "hx", "r_1", "r_2", "r_3"])
+    # An index that is not a range sets an element, as written.
+    rs = Vector{System}(undef, 2)
+    @assembly loop begin
+        for i in 1:2
+            rs[i] = Resistor(1.0e3; name=Symbol(:s, i))
+        end
+        pump --> hx
+        inparallel(hx, rs, pump)
+        pump.inlet.p ~ 1.0e5
+    end
+    @test _parts(loop) == Set(["pump", "hx", "s1", "s2"])
+end
+
+@testset "@assembly compiles the model assembly and mtkcompile give" begin
+    @assembly loop begin
+        pump = Pump(3.0e4)
+        hx = HeatExchanger(40.0)
+        ch = Channel(; n=10, geometry=Duct(0.6, Circular(0.01)), h=5000.0)
+        pump --> hx --> ch --> pump
+        pump.inlet.p ~ 1.0e5
+        ch.T_wall_outer .~ 100.0
+    end
+    connections = [inseries(pump, hx, ch, pump), pump.inlet.p ~ 1.0e5,
+                   ch.T_wall_outer .~ 100.0]
+    @mtkcompile by_hand = assembly(connections, pump, hx, ch)
+    @test ModelingToolkit.iscomplete(loop)
+    @test issetequal(string.(unknowns(loop)), string.(unknowns(by_hand)))
+    @test issetequal(string.(equations(loop)), string.(equations(by_hand)))
+    @test issetequal(string.(observed(loop)), string.(observed(by_hand)))
+end
+
+@testset "@assembly brings in the outside components its connections use" begin
+    @named hx = HeatExchanger(40.0)
+    rs = [Resistor(1.0e3; name=Symbol(:r, i)) for i in 1:3]
+    paths = [weighted(2, r; name=Symbol(:w, i)) for (i, r) in enumerate(rs[1:2])]
+    @assembly loop begin
+        pump = Pump(1.0e4)
+        pump --> hx
+        inparallel(hx, paths, pump)
+        pump.inlet.p ~ 1.0e5
+    end
+    weights = ["w$(i)_weight_$side" for i in 1:2 for side in (:in, :out)]
+    @test _parts(loop) == Set(["pump"; "hx"; "r1"; "r2"; weights])
+    @assembly single begin
+        pump = Pump(1.0e4)
+        pump --> hx --> rs[1] --> pump   # the block reads all of `rs` and uses one
+        pump.inlet.p ~ 1.0e5
+    end
+    @test _parts(single) == Set(["pump", "hx", "r1"])
+end
+
+@testset "@assembly finds a component used only under a derivative" begin
+    @named pool = Tank(; area=2.0, L0=4.0, ports=(bottom=0.0,))
+    @variables rate(t)
+    @assembly sys begin
+        rate ~ D(pool.L)
+    end
+    @test _parts(sys) == Set(["pool"])
+end
+
+@testset "@assembly leaves a channel to the plate built from it" begin
+    @assembly loop begin
+        cac = _fa_cac(:cac)
+        fuel = _fa_hd(:fuel)
+        rods = symmetric_plate(cac, fuel)
+        pump = Pump(3.0e4)
+        hx = HeatExchanger(40.0)
+        pump --> hx --> rods.cac --> pump
+        pump.inlet.p ~ 1.0e5
+    end
+    @test _parts(loop) == Set(["rods", "pump", "hx"])
+    # Joining the channel itself would leave the plate out of the loop.
+    @test_throws r"use `cac`, which is part of `rods`; write `rods.cac`" @assembly loop begin
+        pump --> hx --> cac --> pump
+        pump.inlet.p ~ 1.0e5
+        rods
+    end
+    # The path goes through every system the channel is in.
+    @named core = assembly(rods.fuel.power ~ 1.0e3, rods)
+    @test_throws r"part of `core`; write `core.rods.cac`" @assembly loop begin
+        pump --> hx --> cac --> pump
+        pump.inlet.p ~ 1.0e5
+        core
+    end
+end
+
+@testset "@assembly names a system its connections reach only through a part" begin
+    @named rods = symmetric_plate(_fa_cac(:cac), _fa_hd(:fuel))
+    channel = rods.cac
+    @test_throws r"use `rods`, which is not in the model; put it on a line" @assembly loop begin
+        pump = Pump(3.0e4)
+        hx = HeatExchanger(40.0)
+        pump --> hx --> channel --> pump
+        pump.inlet.p ~ 1.0e5
+    end
+end
+
+@testset "@assembly collects lines in loops, conditions and macro calls" begin
+    low = true
+    @assembly loop begin
+        pump = Pump(1.0e4)
+        hx = HeatExchanger(40.0)
+        pump --> hx
+        for i in 1:3
+            i == 2 && continue
+            r = Resistor(1.0e3; name=Symbol(:r, i))
+            hx --> r --> pump
+        end
+        if low
+            @. pump.inlet.p ~ 1.0e5
+        else
+            pump.inlet.p ~ 2.0e5
+        end
+    end
+    @test _parts(loop) == Set(["pump", "hx", "r1", "r3"])
+end
+
+@testset "@assembly rejects a while and a try" begin
+    for (head, line) in (
+        "while" => :(while true; inseries(pump, r, pump); end),
+        "try" => :(try inseries(pump, r, pump) catch end),
+    )
+        # Nested in an `if`, since the lines inside are rewritten too.
+        block = Expr(:block, :(if low; $line; end))
+        @test_throws "does not collect the lines of a `$head`" macroexpand(
+            @__MODULE__, :(@assembly sys $block))
+    end
+end
+
+@testset "@assembly keeps a component that nothing connects" begin
+    warn = Base.CoreLogging.Warn
+    # Point kinetics has no ports to forget, so it may stand alone without a warning.
+    sys = @test_logs min_level=warn @assembly sys begin
+        pk = PointKinetics(Returns(0.0))
+        pump = Pump(1.0e4)
+        hx = HeatExchanger(40.0)
+        r = Resistor(1.0e3)
+        pump --> hx --> r --> pump
+        pump.inlet.p ~ 1.0e5
+    end
+    @test _parts(sys) == Set(["pk", "pump", "hx", "r"])
+
+    pool_alone = @test_logs (:warn, r"`pool` has ports") min_level=warn @assembly sys begin
+        pool = Tank(; area=2.0, L0=4.0, ports=(bottom=0.0,))
+    end
+    @test _parts(pool_alone) == Set(["pool"])
+    @test_logs min_level=warn @assembly sys begin
+        pool = Tank(; area=2.0, L0=4.0, ports=(bottom=0.0,))
+        pool   # listed, so left unconnected on purpose
+    end
+end
+
+@testset "decoupled parts of an @assembly model solve independently" begin
+    @assembly sys begin
+        pk = PointKinetics(Returns(0.0))
+        pump = Pump(1.0e4)
+        hx = HeatExchanger(40.0)
+        r = Resistor(1.0e3)
+        pump --> hx --> r --> pump
+        pump.inlet.p ~ 1.0e5
+    end
+    sol = solve_transient(sys, 0.0:1.0:5.0)
+    @test sol[sys.r.inlet.ṁ][end] ≈ 1.0e4 / 1.0e3 rtol = 1e-6
+    @test sol[sys.pk.P][end] ≈ 1.0 rtol = 1e-6   # critical, so the power holds
+end
+
+@testset "@assembly passes keywords to assembly and mtkcompile" begin
+    @parameters k_extra = 2.0
+    @assembly sys begin
+        lone = Inertia(1.0)   # connected to nothing, so the system is underdetermined
+        lone
+    end parameters=[k_extra] fully_determined=false
+    @test _parts(sys) == Set(["lone"])
+    @test any(isequal(sys.k_extra), parameters(sys))
+end
+
+@testset "@assembly rejects a line that is neither equations nor systems" begin
+    machine = StateMachine()
+    @test_throws r"the line `push!\(machine.*put it before the @assembly block" @assembly sys begin
+        pump = Pump(3.0e4)
+        push!(machine, (:A => :B, pump.inlet.ṁ < 0.1))
+    end
+end
+
+"""The equations `eqs` give, as a set of strings, to compare two wirings."""
+_wiring(eqs) = Set(string.(eqs))
+
+@testset "@flowgraph gives the equations inseries and inparallel give" begin
+    @named pump = Pump(1.0e4)
+    @named hx = HeatExchanger(40.0)
+    @named a = Resistor(1.0e3)
+    @named b1 = Resistor(1.0e3)
+    @named b2 = Resistor(1.0e3)
+    @named c = Resistor(1.0e3)
+    @test _wiring(@flowgraph pump --> hx --> a || (b1 --> b2) --> pump) ==
+          _wiring([inseries(pump, hx); inparallel(hx, [a, (b1, b2)], pump)])
+    @test _wiring(@flowgraph pump --> a || b1 --> hx --> b2 || c --> pump) ==
+          _wiring([inparallel(pump, [a, b1], hx); inparallel(hx, [b2, c], pump)])
+    @test length(@flowgraph begin
+        pump --> hx
+        hx --> a --> pump
+    end) == 3
+end
+
+@testset "@flowgraph takes paths built outside it" begin
+    @named pump = Pump(1.0e4)
+    @named hx = HeatExchanger(40.0)
+    @named a = Resistor(1.0e3)
+    @named b1 = Resistor(1.0e3)
+    @named b2 = Resistor(1.0e3)
+    path = (b1, b2)
+    @test _wiring(@flowgraph hx --> path --> pump) == _wiring(inseries(hx, b1, b2, pump))
+    @test _wiring(@flowgraph hx --> path... --> pump) == _wiring(inseries(hx, b1, b2, pump))
+    @test _wiring(@flowgraph hx --> a || path --> pump) ==
+          _wiring(inparallel(hx, [a, path], pump))
+    @named c = Resistor(1.0e3)
+    branches = [a, path]
+    @test _wiring(@flowgraph hx --> branches... || c --> pump) ==
+          _wiring(inparallel(hx, [a, path, c], pump))
+    @named pool = Tank(; area=2.0, L0=4.0, ports=(bottom=0.0,))
+    @named ambient = Environment()
+    @test _wiring(@flowgraph pool.bottom --> a || b1 --> ambient.port) ==
+          _wiring(inparallel(pool.bottom, [a, b1], ambient.port))
+end
+
+@testset "@flowgraph rejects a path it cannot wire" begin
+    @named pump = Pump(1.0e4)
+    @named a = Resistor(1.0e3)
+    @named b = Resistor(1.0e3)
+    @test_throws r"at least two" @flowgraph pump
+    @test_throws r"on each side" @flowgraph a || b --> pump
+    @test_throws r"on each side" @flowgraph pump --> a || b --> a || b --> pump
+    @test_throws r"`a \|\| b`" Connect._flow_expr(:(pump --> [a, b] --> pump))
+    @test_throws r"cannot hold" Connect._flow_expr(:(pump --> a || (b --> a || b) --> pump))
+    for ex in (:(pump -> a), :(pump --> a -> b), :(pump --> a || b -> pump))
+        @test_throws r"draw a flow path with `-->`" Connect._flow_expr(ex)
+    end
+end
+
+@testset "@assembly reads an arrow line as @flowgraph does" begin
+    @assembly sys begin
+        pump = Pump(1.0e4)
+        hx = HeatExchanger(40.0)
+        a = Resistor(1.0e3)
+        b1 = Resistor(1.0e3)
+        b2 = Resistor(1.0e3)
+        pump --> hx --> a || (b1 --> b2) --> pump
+        pump.inlet.p ~ 1.0e5
+    end
+    sol = solve_steady(sys)
+    @test sol[sys.a.inlet.ṁ] ≈ 2 * sol[sys.b1.inlet.ṁ] rtol = 1e-8
+    @assembly again begin
+        @flowgraph pump --> hx --> a || (b1 --> b2) --> pump
+        pump.inlet.p ~ 1.0e5
+    end
+    @test solve_steady(again)[again.a.inlet.ṁ] ≈ sol[sys.a.inlet.ṁ] rtol = 1e-8
 end
